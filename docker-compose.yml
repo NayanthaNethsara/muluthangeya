@@ -1,62 +1,23 @@
 services:
-  postgres:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: muluthangeya
-      POSTGRES_PASSWORD: muluthangeya
-      POSTGRES_DB: muluthangeya
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U muluthangeya -d muluthangeya"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
   backend:
     build: ./backend
-    command: ["uv", "run", "--no-dev", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    restart: unless-stopped
     ports:
       - "8000:8000"
     env_file:
       - path: ./backend/.env
         required: false
     environment:
-      DATABASE_URL: postgresql://muluthangeya:muluthangeya@postgres:5432/muluthangeya
+      DATABASE_PATH: /app/data/muluthangeya.db
+      CHECKPOINT_DB_PATH: /app/data/checkpoints.db
+      LOCAL_AUDIO_DIR: /app/data/audio
       ALLOWED_ORIGINS: http://localhost:3000
       PUBLIC_API_BASE_URL: http://localhost:8000
     volumes:
-      - ./backend:/app
-      - /app/.venv
       - ./backend/data:/app/data
-    depends_on:
-      postgres:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "uv", "run", "--no-dev", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 10s
-
-  frontend:
-    build: ./frontend
-    ports:
-      - "3000:3000"
-    env_file:
-      - path: ./frontend/.env.local
-        required: false
-    environment:
-      NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
-    volumes:
-      - ./frontend:/app
-      - /app/node_modules
-      - /app/.next
-    depends_on:
-      backend:
-        condition: service_healthy
-
-volumes:
-  postgres_data:
