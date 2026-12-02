@@ -10,23 +10,31 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
-from db import (
+from app.agent import (
+    build_chef_graph,
+    open_checkpointer,
+    scale_servings,
+    show_video_moment,
+)
+from app.core.config import load_settings
+from app.db import SQLiteDatabase
+from app.main import create_app
+from app.repositories import JobRepository, RecipeRepository
+from app.schemas import (
     JobStatus,
     LocalizedIngredient,
     LocalizedStep,
     RecipeResponse,
-    create_job,
     extract_youtube_video_id,
-    get_job,
-    get_recipe,
-    init_database,
-    save_recipe,
 )
-from graph.agent import build_chef_graph, open_checkpointer
-from graph.tools import scale_servings, show_video_moment
-from main import create_app
-from storage import encode_audio_to_mp3
-from worker import process_recipe_job
+from app.services import (
+    RecipePipeline,
+    SpeechService,
+    StorageService,
+    encode_audio_to_mp3,
+    sanitize_sinhala_text,
+)
+import app.services.tts_service as tts_service_module
 
 
 def _make_pcm_silence(duration_ms: int = 200, sample_rate: int = 24000) -> bytes:
@@ -56,9 +64,18 @@ def _make_tts_response():
 
 
 def test_extract_youtube_video_id_variants():
-    assert extract_youtube_video_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ") == "dQw4w9WgXcQ"
-    assert extract_youtube_video_id("https://youtu.be/dQw4w9WgXcQ?si=123") == "dQw4w9WgXcQ"
-    assert extract_youtube_video_id("https://youtube.com/shorts/abcDEF12345") == "abcDEF12345"
+    assert (
+        extract_youtube_video_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        == "dQw4w9WgXcQ"
+    )
+    assert (
+        extract_youtube_video_id("https://youtu.be/dQw4w9WgXcQ?si=123")
+        == "dQw4w9WgXcQ"
+    )
+    assert (
+        extract_youtube_video_id("https://youtube.com/shorts/abcDEF12345")
+        == "abcDEF12345"
+    )
 
     with pytest.raises(ValueError):
         extract_youtube_video_id("https://vimeo.com/123456")
@@ -142,9 +159,14 @@ async def test_process_recipe_job_pipeline(tmp_path, monkeypatch):
     monkeypatch.setenv("S3_BUCKET_NAME", "")
     monkeypatch.setenv("PUBLIC_API_BASE_URL", "http://testserver")
     monkeypatch.setenv("TTS_PROVIDER", "gemini")
-    init_database(db_path)
 
-    job = create_job("https://www.youtube.com/watch?v=dQw4w9WgXcQ", db_path=db_path)
+    settings = load_settings(database_path=db_path)
+    database = SQLiteDatabase(db_path)
+    database.initialize()
+    job_repository = JobRepository(database)
+    recipe_repository = RecipeRepository(database)
+
+    job = job_repository.create("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
     tts_calls: list[str] = []
 
     async def fake_generate_content(**kwargs):
@@ -235,19 +257,23 @@ async def test_process_recipe_job_pipeline(tmp_path, monkeypatch):
         return SimpleNamespace(text=json.dumps(extracted_payload, ensure_ascii=False))
 
     client = _MockGenAIClient(fake_generate_content)
-    recipe_id = await process_recipe_job(
-        job.id,
-        job.youtube_url,
-        db_path=db_path,
-        client=client,
+    storage_service = StorageService(settings)
+    speech_service = SpeechService(settings, storage_service, genai_client=client)
+    pipeline = RecipePipeline(
+        settings=settings,
+        job_repository=job_repository,
+        recipe_repository=recipe_repository,
+        speech_service=speech_service,
+        genai_client=client,
     )
+    recipe_id = await pipeline.process_job(job.id, job.youtube_url)
 
-    updated_job = get_job(job.id, db_path=db_path)
+    updated_job = job_repository.get_by_id(job.id)
     assert updated_job is not None
     assert updated_job.status == JobStatus.COMPLETED
     assert updated_job.recipe_id == recipe_id
 
-    recipe = get_recipe(recipe_id, db_path=db_path)
+    recipe = recipe_repository.get_by_id(recipe_id)
     assert recipe is not None
     assert recipe.title_si == "ක්‍රීම් සුදුළූණු කුකුල් මස්"
     assert len(tts_calls) == 3
@@ -265,7 +291,11 @@ async def test_langgraph_qa_tools_and_checkpoint_persistence(tmp_path, monkeypat
     monkeypatch.setenv("S3_BUCKET_NAME", "")
     monkeypatch.setenv("PUBLIC_API_BASE_URL", "http://testserver")
     monkeypatch.setenv("TTS_PROVIDER", "gemini")
-    init_database(db_path)
+
+    settings = load_settings(database_path=db_path, checkpoint_db_path=checkpoint_db_path)
+    database = SQLiteDatabase(db_path)
+    database.initialize()
+    recipe_repository = RecipeRepository(database)
 
     recipe = RecipeResponse(
         id="rec-123",
@@ -310,7 +340,7 @@ async def test_langgraph_qa_tools_and_checkpoint_persistence(tmp_path, monkeypat
         ],
         created_at="2026-12-02T00:00:00Z",
     )
-    save_recipe(recipe, db_path=db_path)
+    recipe_repository.save(recipe)
 
     call_counter = {"text_calls": 0}
 
@@ -354,9 +384,17 @@ async def test_langgraph_qa_tools_and_checkpoint_persistence(tmp_path, monkeypat
         )
 
     client = _MockGenAIClient(fake_generate_content)
+    storage_service = StorageService(settings)
+    speech_service = SpeechService(settings, storage_service, genai_client=client)
 
     async with open_checkpointer(checkpoint_db_path) as checkpointer:
-        graph = build_chef_graph(checkpointer, db_path=db_path, client=client)
+        graph = build_chef_graph(
+            checkpointer=checkpointer,
+            recipe_repository=recipe_repository,
+            speech_service=speech_service,
+            settings=settings,
+            genai_client=client,
+        )
         config = {"configurable": {"thread_id": "rec-123"}}
 
         first_result = await graph.ainvoke(
@@ -472,9 +510,9 @@ async def test_fastapi_routes_end_to_end(tmp_path, monkeypatch):
             )
         )
 
+    settings = load_settings(database_path=db_path, checkpoint_db_path=checkpoint_db_path)
     app = create_app(
-        db_path=db_path,
-        checkpoint_db_path=checkpoint_db_path,
+        settings=settings,
         genai_client=_MockGenAIClient(fake_generate_content),
     )
 
@@ -483,6 +521,10 @@ async def test_fastapi_routes_end_to_end(tmp_path, monkeypatch):
             transport=httpx.ASGITransport(app=app),
             base_url="http://testserver",
         ) as http_client:
+            health_response = await http_client.get("/health")
+            assert health_response.status_code == 200
+            assert "x-request-id" in health_response.headers
+
             assert (await http_client.get("/auth/me")).status_code == 401
             assert (await http_client.get("/recipes")).status_code == 401
             assert (
@@ -572,11 +614,42 @@ async def test_fastapi_routes_end_to_end(tmp_path, monkeypatch):
             assert cached_data["status"] == "COMPLETED"
             assert cached_data["recipe_id"] == recipe_id
 
+            oversized_ask = await http_client.post(
+                "/ask",
+                data={"recipe_id": recipe_id, "current_step": "1"},
+                files={
+                    "audio": (
+                        "too-big.webm",
+                        b"x" * (settings.max_ask_audio_bytes + 1),
+                        "audio/webm",
+                    )
+                },
+            )
+            assert oversized_ask.status_code == 413
+
+            unauth_delete = await http_client.delete(f"/recipes/{recipe_id}")
+            assert unauth_delete.status_code == 401
+
+            assert (audio_dir / "recipes" / recipe_id / "ingredients.mp3").exists()
+            delete_response = await http_client.delete(
+                f"/recipes/{recipe_id}",
+                headers=auth_headers,
+            )
+            assert delete_response.status_code == 204
+            assert not (audio_dir / "recipes" / recipe_id).exists()
+            assert (await http_client.get(f"/recipes/{recipe_id}")).status_code == 404
+            assert (
+                await http_client.delete(f"/recipes/{recipe_id}", headers=auth_headers)
+            ).status_code == 404
+
+
+def test_sanitize_sinhala_text_replaces_bengali_la():
+    assert sanitize_sinhala_text("লුණු තේ හැඳි 1") == "ලුණු තේ හැඳි 1"
+    assert sanitize_sinhala_text("ලුණු") == "ලුණු"
+
 
 @pytest.mark.asyncio
 async def test_edge_tts_provider_streams_mp3(tmp_path, monkeypatch):
-    import worker
-
     audio_dir = tmp_path / "audio"
     monkeypatch.setenv("LOCAL_AUDIO_DIR", str(audio_dir))
     monkeypatch.setenv("S3_BUCKET_NAME", "")
@@ -597,9 +670,14 @@ async def test_edge_tts_provider_streams_mp3(tmp_path, monkeypatch):
             yield {"type": "WordBoundary", "text": "test"}
             yield {"type": "audio", "data": b"-chunk-2"}
 
-    monkeypatch.setattr(worker.edge_tts, "Communicate", FakeCommunicate)
+    monkeypatch.setattr(tts_service_module.edge_tts, "Communicate", FakeCommunicate)
 
-    url = await worker.synthesize_sinhala_speech("ආයුබෝවන්", "recipes/edge-1/ingredients.mp3")
+    settings = load_settings()
+    speech_service = SpeechService(settings, StorageService(settings))
+    url = await speech_service.synthesize_sinhala_speech(
+        "ආයුබෝවන්",
+        "recipes/edge-1/ingredients.mp3",
+    )
     assert url == "http://testserver/audio/recipes/edge-1/ingredients.mp3"
     assert captured == {"text": "ආයුබෝවන්", "voice": "si-LK-ThiliniNeural", "rate": "-12%"}
     written_file = audio_dir / "recipes" / "edge-1" / "ingredients.mp3"
@@ -608,8 +686,6 @@ async def test_edge_tts_provider_streams_mp3(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_auto_tts_falls_back_to_edge_on_quota_error(tmp_path, monkeypatch):
-    import worker
-
     audio_dir = tmp_path / "audio"
     monkeypatch.setenv("LOCAL_AUDIO_DIR", str(audio_dir))
     monkeypatch.setenv("S3_BUCKET_NAME", "")
@@ -631,13 +707,18 @@ async def test_auto_tts_falls_back_to_edge_on_quota_error(tmp_path, monkeypatch)
         async def stream(self):
             yield {"type": "audio", "data": b"ID3-edge-fallback"}
 
-    monkeypatch.setattr(worker.edge_tts, "Communicate", FakeCommunicate)
+    monkeypatch.setattr(tts_service_module.edge_tts, "Communicate", FakeCommunicate)
     client = _MockGenAIClient(fail_with_daily_quota)
 
-    url = await worker.synthesize_sinhala_speech(
+    settings = load_settings()
+    speech_service = SpeechService(
+        settings,
+        StorageService(settings),
+        genai_client=client,
+    )
+    url = await speech_service.synthesize_sinhala_speech(
         "ආයුබෝවන්",
         "recipes/auto-1/step-1.mp3",
-        client=client,
     )
     assert url == "http://testserver/audio/recipes/auto-1/step-1.mp3"
     assert (audio_dir / "recipes" / "auto-1" / "step-1.mp3").read_bytes() == b"ID3-edge-fallback"

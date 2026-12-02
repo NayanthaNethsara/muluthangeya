@@ -1,6 +1,6 @@
 from google.genai import types
 
-from db import build_youtube_timestamp_url
+from app.schemas import build_youtube_timestamp_url
 
 UNIT_LABELS_SI = {
     "g": "ග්‍රෑම්",

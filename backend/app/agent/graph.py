@@ -5,15 +5,15 @@ from typing import Any
 from uuid import uuid4
 
 from google.genai import types
-from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.graph import END, START, StateGraph
 
-from db import get_recipe, is_postgres_target
-from graph.state import ChefState
-from graph.tools import CHEF_ASSISTANT_TOOLS, scale_servings, show_video_moment
-from kb.prompts import build_qa_system_prompt, load_culinary_rules
-from worker import get_genai_client, get_text_model_name, synthesize_sinhala_speech
+from app.agent.state import ChefState
+from app.agent.tools import CHEF_ASSISTANT_TOOLS, scale_servings, show_video_moment
+from app.core.config import Settings, create_genai_client
+from app.kb import build_qa_system_prompt, load_culinary_rules
+from app.repositories import RecipeRepository
+from app.services.tts_service import SpeechService
 
 MAX_HISTORY_MESSAGES = 12
 SENTENCE_SPLIT_PATTERN = re.compile(r"(?<=[.!?।])\s+")
@@ -26,7 +26,11 @@ def _clean_spoken_sinhala(text: str) -> str:
     cleaned = " ".join(cleaned.split()).strip()
     if not cleaned:
         return "සමාවෙන්න, මට ඒක හරියටම තේරුණේ නැහැ. කරුණාකර ආයෙත් අහන්න."
-    sentences = [segment.strip() for segment in SENTENCE_SPLIT_PATTERN.split(cleaned) if segment.strip()]
+    sentences = [
+        segment.strip()
+        for segment in SENTENCE_SPLIT_PATTERN.split(cleaned)
+        if segment.strip()
+    ]
     if len(sentences) > 4:
         return " ".join(sentences[:4])
     return cleaned
@@ -74,26 +78,22 @@ def _build_conversation_contents(
 
 
 @asynccontextmanager
-async def open_checkpointer(checkpoint_target: str):
-    if is_postgres_target(checkpoint_target):
-        async with AsyncPostgresSaver.from_conn_string(checkpoint_target) as checkpointer:
-            await checkpointer.setup()
-            yield checkpointer
-        return
-
-    Path(checkpoint_target).parent.mkdir(parents=True, exist_ok=True)
-    async with AsyncSqliteSaver.from_conn_string(checkpoint_target) as checkpointer:
+async def open_checkpointer(checkpoint_db_path: str):
+    Path(checkpoint_db_path).parent.mkdir(parents=True, exist_ok=True)
+    async with AsyncSqliteSaver.from_conn_string(checkpoint_db_path) as checkpointer:
         await checkpointer.setup()
         yield checkpointer
 
 
 def build_chef_graph(
     checkpointer: Any,
-    db_path: str | None = None,
-    client: Any | None = None,
+    recipe_repository: RecipeRepository,
+    speech_service: SpeechService,
+    settings: Settings,
+    genai_client: Any | None = None,
 ):
     async def load_context(state: ChefState) -> dict:
-        recipe_model = get_recipe(state["recipe_id"], db_path=db_path)
+        recipe_model = recipe_repository.get_by_id(state["recipe_id"])
         if recipe_model is None:
             raise ValueError(f"Recipe not found: {state['recipe_id']}")
         recipe_dict = recipe_model.model_dump()
@@ -107,7 +107,7 @@ def build_chef_graph(
         }
 
     async def reason_and_act(state: ChefState) -> dict:
-        active_client = client or get_genai_client()
+        active_client = genai_client or create_genai_client()
         recipe = state["recipe"]
         culinary_rules = state["culinary_rules"]
         current_step = int(state.get("current_step") or 0)
@@ -132,7 +132,7 @@ def build_chef_graph(
         )
 
         response = await active_client.aio.models.generate_content(
-            model=get_text_model_name(),
+            model=settings.gemini_text_model,
             contents=contents,
             config=generation_config,
         )
@@ -191,7 +191,7 @@ def build_chef_graph(
                 types.Content(role="user", parts=function_response_parts),
             ]
             followup_response = await active_client.aio.models.generate_content(
-                model=get_text_model_name(),
+                model=settings.gemini_text_model,
                 contents=followup_contents,
                 config=generation_config,
             )
@@ -214,13 +214,11 @@ def build_chef_graph(
         }
 
     async def speak_reply(state: ChefState) -> dict:
-        active_client = client or get_genai_client()
         final_reply = _clean_spoken_sinhala(state.get("pending_reply_text_si", ""))
         audio_key = f"qa/{state['recipe_id']}/{uuid4().hex[:12]}.mp3"
-        reply_audio_url = await synthesize_sinhala_speech(
+        reply_audio_url = await speech_service.synthesize_sinhala_speech(
             final_reply,
             audio_key,
-            client=active_client,
         )
         return {
             "final_reply_text_si": final_reply,

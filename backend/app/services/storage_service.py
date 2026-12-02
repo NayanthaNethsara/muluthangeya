@@ -1,15 +1,12 @@
 import asyncio
-import os
 import re
-from pathlib import Path
+import shutil
 
 import boto3
 
+from app.core.config import Settings
+
 RATE_PATTERN = re.compile(r"rate=(\d+)")
-
-
-def get_local_audio_dir() -> Path:
-    return Path(os.getenv("LOCAL_AUDIO_DIR", "./data/audio"))
 
 
 def parse_pcm_sample_rate(mime_type: str | None) -> int:
@@ -77,7 +74,12 @@ async def encode_audio_to_mp3(audio_bytes: bytes, mime_type: str | None) -> byte
     return stdout_bytes
 
 
-def _put_object_s3(bucket_name: str, region: str, object_key: str, mp3_bytes: bytes) -> None:
+def _put_object_s3(
+    bucket_name: str,
+    region: str,
+    object_key: str,
+    mp3_bytes: bytes,
+) -> None:
     s3_client = boto3.client("s3", region_name=region)
     s3_client.put_object(
         Bucket=bucket_name,
@@ -87,21 +89,44 @@ def _put_object_s3(bucket_name: str, region: str, object_key: str, mp3_bytes: by
     )
 
 
-async def upload_audio_mp3(object_key: str, mp3_bytes: bytes) -> str:
-    normalized_key = object_key.lstrip("/")
-    bucket_name = os.getenv("S3_BUCKET_NAME", "").strip()
-    if bucket_name:
-        region = os.getenv("AWS_REGION", "ap-south-1").strip()
-        await asyncio.to_thread(_put_object_s3, bucket_name, region, normalized_key, mp3_bytes)
-        public_base = os.getenv("S3_PUBLIC_BASE_URL", "").strip().rstrip("/")
-        if public_base:
-            return f"{public_base}/{normalized_key}"
-        return f"https://{bucket_name}.s3.{region}.amazonaws.com/{normalized_key}"
+class StorageService:
+    """Handles MP3 encoding, local disk persistence, and optional S3 uploads."""
 
-    audio_dir = get_local_audio_dir()
-    target_path = audio_dir / normalized_key
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    await asyncio.to_thread(target_path.write_bytes, mp3_bytes)
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
 
-    api_base = os.getenv("PUBLIC_API_BASE_URL", "http://localhost:8000").strip().rstrip("/")
-    return f"{api_base}/audio/{normalized_key}"
+    def ensure_local_audio_dir(self) -> None:
+        self._settings.local_audio_dir.mkdir(parents=True, exist_ok=True)
+
+    async def encode_to_mp3(self, audio_bytes: bytes, mime_type: str | None) -> bytes:
+        return await encode_audio_to_mp3(audio_bytes, mime_type)
+
+    async def upload_audio_mp3(self, object_key: str, mp3_bytes: bytes) -> str:
+        normalized_key = object_key.lstrip("/")
+        if self._settings.s3_bucket_name:
+            await asyncio.to_thread(
+                _put_object_s3,
+                self._settings.s3_bucket_name,
+                self._settings.aws_region,
+                normalized_key,
+                mp3_bytes,
+            )
+            if self._settings.s3_public_base_url:
+                return f"{self._settings.s3_public_base_url}/{normalized_key}"
+            return (
+                f"https://{self._settings.s3_bucket_name}.s3."
+                f"{self._settings.aws_region}.amazonaws.com/{normalized_key}"
+            )
+
+        target_path = self._settings.local_audio_dir / normalized_key
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(target_path.write_bytes, mp3_bytes)
+        return f"{self._settings.public_api_base_url}/audio/{normalized_key}"
+
+    def delete_local_recipe_audio(self, recipe_id: str) -> None:
+        recipes_root = (self._settings.local_audio_dir / "recipes").resolve()
+        target_dir = (recipes_root / recipe_id).resolve()
+        if not target_dir.is_relative_to(recipes_root) or target_dir == recipes_root:
+            return
+        if target_dir.exists():
+            shutil.rmtree(target_dir, ignore_errors=True)

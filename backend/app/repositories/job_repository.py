@@ -1,0 +1,87 @@
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from app.db.sqlite import SQLiteDatabase
+from app.schemas import JobResponse, JobStatus
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class JobRepository:
+    """Data access layer for recipe conversion jobs."""
+
+    def __init__(self, database: SQLiteDatabase) -> None:
+        self._database = database
+
+    def create(self, youtube_url: str) -> JobResponse:
+        job_id = uuid4().hex[:12]
+        now = _utc_now_iso()
+        self._database.execute(
+            """
+            INSERT INTO jobs (id, youtube_url, status, recipe_id, error_message, created_at, updated_at)
+            VALUES (?, ?, ?, NULL, NULL, ?, ?)
+            """,
+            (job_id, youtube_url, JobStatus.PENDING.value, now, now),
+        )
+        return JobResponse(
+            id=job_id,
+            youtube_url=youtube_url,
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+        )
+
+    def create_completed(self, youtube_url: str, recipe_id: str) -> JobResponse:
+        job_id = uuid4().hex[:12]
+        now = _utc_now_iso()
+        self._database.execute(
+            """
+            INSERT INTO jobs (id, youtube_url, status, recipe_id, error_message, created_at, updated_at)
+            VALUES (?, ?, ?, ?, NULL, ?, ?)
+            """,
+            (job_id, youtube_url, JobStatus.COMPLETED.value, recipe_id, now, now),
+        )
+        return JobResponse(
+            id=job_id,
+            youtube_url=youtube_url,
+            status=JobStatus.COMPLETED,
+            recipe_id=recipe_id,
+            created_at=now,
+            updated_at=now,
+        )
+
+    def update_status(
+        self,
+        job_id: str,
+        status: JobStatus,
+        recipe_id: str | None = None,
+        error_message: str | None = None,
+    ) -> None:
+        now = _utc_now_iso()
+        self._database.execute(
+            """
+            UPDATE jobs
+            SET status = ?,
+                recipe_id = COALESCE(?, recipe_id),
+                error_message = ?,
+                updated_at = ?
+            WHERE id = ?
+            """,
+            (status.value, recipe_id, error_message, now, job_id),
+        )
+
+    def get_by_id(self, job_id: str) -> JobResponse | None:
+        row = self._database.fetch_one("SELECT * FROM jobs WHERE id = ?", (job_id,))
+        if row is None:
+            return None
+        return JobResponse(
+            id=row["id"],
+            youtube_url=row["youtube_url"],
+            status=JobStatus(row["status"]),
+            recipe_id=row["recipe_id"],
+            error_message=row["error_message"],
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+        )
