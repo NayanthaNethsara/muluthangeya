@@ -1,0 +1,173 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+
+  --background: #faf6f0;
+  --foreground: #1e1812;
+  --surface: #ffffff;
+  --surface-elevated: #f3ece1;
+  --muted: #ebe2d5;
+  --muted-foreground: #5e5347;
+  --border: #c9baa6;
+
+  --primary: #9e3b1c;
+  --primary-foreground: #ffffff;
+  --primary-subtle: #f7e4dc;
+
+  --success: #166534;
+  --success-foreground: #ffffff;
+  --success-subtle: #dcfce7;
+
+  --warning: #854d0e;
+  --warning-foreground: #ffffff;
+  --warning-subtle: #fef3c7;
+
+  --reference: #1d4ed8;
+  --reference-foreground: #ffffff;
+  --reference-subtle: #dbeafe;
+
+  --recording: #0f766e;
+  --recording-foreground: #ffffff;
+  --recording-subtle: #ccfbf1;
+
+  --destructive: #b91c1c;
+  --destructive-foreground: #ffffff;
+  --destructive-subtle: #fee2e2;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #14110e;
+    --foreground: #f5efe6;
+    --surface: #1f1a15;
+    --surface-elevated: #2a231c;
+    --muted: #332b23;
+    --muted-foreground: #c4b7a6;
+    --border: #52463a;
+
+    --primary: #ea8c6b;
+    --primary-foreground: #1a0b06;
+    --primary-subtle: #3d1d12;
+
+    --success: #4ade80;
+    --success-foreground: #052e16;
+    --success-subtle: #143620;
+
+    --warning: #fbbf24;
+    --warning-foreground: #271702;
+    --warning-subtle: #3d2a08;
+
+    --reference: #93c5fd;
+    --reference-foreground: #0c1f3d;
+    --reference-subtle: #172b4d;
+
+    --recording: #5eead4;
+    --recording-foreground: #042f2e;
+    --recording-subtle: #113b37;
+
+    --destructive: #fca5a5;
+    --destructive-foreground: #3b0808;
+    --destructive-subtle: #451212;
+  }
+}
+
+@media (forced-colors: active) {
+  :root {
+    --background: Canvas;
+    --foreground: CanvasText;
+    --surface: Canvas;
+    --surface-elevated: Canvas;
+    --muted: Canvas;
+    --muted-foreground: GrayText;
+    --border: ButtonBorder;
+    --primary: Highlight;
+    --primary-foreground: HighlightText;
+    --success: Highlight;
+    --success-foreground: HighlightText;
+    --warning: Highlight;
+    --warning-foreground: HighlightText;
+    --reference: LinkText;
+    --reference-foreground: Canvas;
+    --recording: Highlight;
+    --recording-foreground: HighlightText;
+    --destructive: Highlight;
+    --destructive-foreground: HighlightText;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-subtle: var(--primary-subtle);
+
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-subtle: var(--success-subtle);
+
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-subtle: var(--warning-subtle);
+
+  --color-reference: var(--reference);
+  --color-reference-foreground: var(--reference-foreground);
+  --color-reference-subtle: var(--reference-subtle);
+
+  --color-recording: var(--recording);
+  --color-recording-foreground: var(--recording-foreground);
+  --color-recording-subtle: var(--recording-subtle);
+
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-subtle: var(--destructive-subtle);
+
+  --font-sans: var(--font-jakarta), var(--font-sinhala), system-ui, sans-serif;
+  --font-sinhala: var(--font-sinhala), var(--font-jakarta), system-ui, sans-serif;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  line-height: 1.6;
+}
+
+input,
+textarea,
+select {
+  font: inherit;
+  font-size: max(1rem, 1em);
+}
+
+:where(a:any-link, button, input, textarea, select):focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  button,
+  input,
+  a[role="button"] {
+    min-height: 52px;
+  }
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
