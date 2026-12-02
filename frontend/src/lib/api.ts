@@ -226,6 +226,23 @@ export async function fetchRecentRecipes(limit = 12): Promise<RecipeResponse[]> 
   return handleProtectedResponse<RecipeResponse[]>(response);
 }
 
+export async function deleteRecipe(recipeId: string): Promise<void> {
+  const response = await fetch(
+    `${getApiBaseUrl()}/recipes/${encodeURIComponent(recipeId)}`,
+    {
+      method: "DELETE",
+      headers: getAuthHeaders(),
+    }
+  );
+  if (response.status === 401) {
+    clearStoredAuthToken();
+    throw new UnauthorizedError(await parseErrorMessage(response));
+  }
+  if (!response.ok) {
+    throw new Error(await parseErrorMessage(response));
+  }
+}
+
 export async function askKitchenAssistant(
   params: AskKitchenAssistantParams
 ): Promise<AskResponse> {

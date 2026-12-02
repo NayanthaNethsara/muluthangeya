@@ -20,6 +20,7 @@ import {
   buildWhatsAppShareUrl,
   clearStoredAuthToken,
   createRecipeJob,
+  deleteRecipe,
   extractYouTubeVideoId,
   fetchCurrentUser,
   fetchJobStatus,
@@ -67,6 +68,7 @@ export default function SenderPage() {
   const [hasInteracted, setHasInteracted] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [job, setJob] = useState<JobResponse | null>(null);
   const [readyRecipeId, setReadyRecipeId] = useState<string | null>(null);
   const [selectedRecipeId, setSelectedRecipeId] = useState<string | null>(null);
@@ -221,6 +223,36 @@ export default function SenderPage() {
     setReadyRecipeId(null);
     setRecentRecipes([]);
     setSelectedRecipeId(null);
+  }
+
+  async function handleDeleteRecipe(recipeId: string) {
+    setValidationError(null);
+    setIsDeleting(true);
+    try {
+      await deleteRecipe(recipeId);
+      setRecentRecipes((previous) => {
+        const remaining = previous.filter((item) => item.id !== recipeId);
+        setSelectedRecipeId((currentSelected) =>
+          currentSelected === recipeId ? (remaining[0]?.id ?? null) : currentSelected
+        );
+        return remaining;
+      });
+      if (readyRecipeId === recipeId) {
+        setReadyRecipeId(null);
+      }
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        setAuthenticatedUser(null);
+        return;
+      }
+      setValidationError(
+        error instanceof Error
+          ? error.message
+          : "Could not delete this guide. Please try again."
+      );
+    } finally {
+      setIsDeleting(false);
+    }
   }
 
   function buildShareUrl(recipe: RecipeResponse): string {
@@ -605,12 +637,21 @@ export default function SenderPage() {
 
                 <button
                   type="button"
-                  disabled={isSubmitting || isProcessing}
+                  disabled={isSubmitting || isProcessing || isDeleting}
                   onClick={() => void startJob(activeRecipe.youtube_url, true)}
                   className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border bg-surface-card px-4 py-2 text-sm font-medium text-foreground hover:bg-surface-elevated disabled:opacity-50"
                 >
                   <ReplayIcon className="h-4 w-4 shrink-0" />
                   <span>Regenerate Audio</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isSubmitting || isProcessing || isDeleting}
+                  onClick={() => void handleDeleteRecipe(activeRecipe.id)}
+                  className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border bg-surface-card px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive-subtle disabled:opacity-50"
+                >
+                  <span>{isDeleting ? "Deleting..." : "Delete"}</span>
                 </button>
               </div>
             </article>
