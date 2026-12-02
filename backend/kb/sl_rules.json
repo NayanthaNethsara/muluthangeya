@@ -1,0 +1,49 @@
+{
+  "unit_conversions": {
+    "cup_liquid_ml": 240,
+    "cup_flour_g": 125,
+    "cup_sugar_g": 200,
+    "cup_butter_g": 225,
+    "oz_g": 28,
+    "lb_g": 454,
+    "tbsp_ml": 15,
+    "tsp_ml": 5,
+    "inch_cm": 2.5,
+    "fahrenheit_to_celsius": "round((F - 32) * 5 / 9)"
+  },
+  "ingredient_substitutions": {
+    "Shallots": "රතු ළූණු",
+    "All-purpose flour": "පාන් පිටි",
+    "Heavy cream": "ක්‍රීම් හෝ ඝන පොල් කිරි",
+    "Cilantro / Coriander leaves": "කොත්තමල්ලි කොළ",
+    "Scallions / Spring onions": "ලූණු කොළ",
+    "Buttermilk": "මුදවපු කිරි හෝ දෙහි යුෂ මිශ්‍ර කිරි",
+    "Brown sugar": "දුඹුරු සීනි හෝ කිතුල් හකුරු",
+    "Red chili flakes": "කෑලි මිරිස්",
+    "Cayenne pepper": "මිරිස් කුඩු",
+    "Cornstarch": "කෝන් ෆ්ලවර්",
+    "Baking soda": "ආප්ප සෝඩා",
+    "Cloves": "කරාබුනැටි",
+    "Cardamom": "එනසාල්",
+    "Cinnamon": "කුරුඳු",
+    "Curry leaves": "කරපිංචා",
+    "Pandan leaf": "රම්පේ"
+  },
+  "scaling_physics": {
+    "linear_categories": ["protein", "liquid", "produce", "grain", "fat", "other"],
+    "attenuated_categories": ["salt", "spice"],
+    "attenuated_upward_factor": 0.75,
+    "guidance": "Scale proteins, liquids, produce, grains, and fats linearly. Scale added salt and spices at 0.75x when increasing servings, and advise checking taste. Warn about slightly longer simmering or larger pan space when doubling."
+  },
+  "spoken_glossary_si": {
+    "style": "Natural spoken Sri Lankan Sinhala (Kathika Bhashawa), warm and practical for a home cook at the stove.",
+    "preferred_verbs": [
+      "දාන්න",
+      "කලවම් කරන්න",
+      "මද ගින්නේ උයන්න",
+      "රන්වන් පාට වෙනකම් බැදගන්න",
+      "රස බලලා ලුණු දාන්න"
+    ],
+    "avoid_formal_endings": ["-න්නේය", "-නු ලැබේ", "කරනු ලැබේ"]
+  }
+}
