@@ -1,4 +1,20 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: muluthangeya
+      POSTGRES_PASSWORD: muluthangeya
+      POSTGRES_DB: muluthangeya
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U muluthangeya -d muluthangeya"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   backend:
     build: ./backend
     command: ["uv", "run", "--no-dev", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
@@ -8,12 +24,16 @@ services:
       - path: ./backend/.env
         required: false
     environment:
+      DATABASE_URL: postgresql://muluthangeya:muluthangeya@postgres:5432/muluthangeya
       ALLOWED_ORIGINS: http://localhost:3000
       PUBLIC_API_BASE_URL: http://localhost:8000
     volumes:
       - ./backend:/app
       - /app/.venv
       - ./backend/data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "uv", "run", "--no-dev", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 10s
@@ -37,3 +57,6 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+
+volumes:
+  postgres_data:

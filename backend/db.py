@@ -9,6 +9,8 @@ from typing import Any, Literal
 from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
+import psycopg
+from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
 
 YOUTUBE_VIDEO_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{11}$")
@@ -43,6 +45,7 @@ class JobStatus(str, Enum):
 
 class CreateJobRequest(BaseModel):
     youtube_url: str = Field(..., min_length=1)
+    force_refresh: bool = False
 
 
 class JobResponse(BaseModel):
@@ -109,17 +112,68 @@ def get_default_db_path() -> str:
     return os.getenv("DATABASE_PATH", "./data/muluthangeya.db")
 
 
+def get_default_db_target() -> str:
+    return os.getenv("DATABASE_URL", "").strip() or get_default_db_path()
+
+
+def is_postgres_target(db_target: str) -> bool:
+    return db_target.startswith(("postgresql://", "postgres://"))
+
+
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _connect(db_path: str | None = None) -> sqlite3.Connection:
-    resolved_path = db_path or get_default_db_path()
-    Path(resolved_path).parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(resolved_path, check_same_thread=False)
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA journal_mode=WAL")
-    return connection
+def _resolve_target(db_path: str | None) -> str:
+    return db_path or get_default_db_target()
+
+
+def _execute_query(
+    db_path: str | None,
+    query: str,
+    params: tuple[Any, ...] = (),
+    fetch_one: bool = False,
+) -> dict[str, Any] | None:
+    target = _resolve_target(db_path)
+    if is_postgres_target(target):
+        pg_query = query.replace("?", "%s")
+        with psycopg.connect(target, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(pg_query, params)
+                row = cursor.fetchone() if fetch_one else None
+            connection.commit()
+        return dict(row) if row is not None else None
+
+    Path(target).parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(target, check_same_thread=False) as connection:
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA journal_mode=WAL")
+        cursor = connection.execute(query, params)
+        row = cursor.fetchone() if fetch_one else None
+        connection.commit()
+    return dict(row) if row is not None else None
+
+
+def _execute_query_all(
+    db_path: str | None,
+    query: str,
+    params: tuple[Any, ...] = (),
+) -> list[dict[str, Any]]:
+    target = _resolve_target(db_path)
+    if is_postgres_target(target):
+        pg_query = query.replace("?", "%s")
+        with psycopg.connect(target, row_factory=dict_row) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(pg_query, params)
+                rows = cursor.fetchall()
+        return [dict(row) for row in rows]
+
+    Path(target).parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(target, check_same_thread=False) as connection:
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA journal_mode=WAL")
+        rows = connection.execute(query, params).fetchall()
+    return [dict(row) for row in rows]
 
 
 def extract_youtube_video_id(url: str) -> str:
@@ -152,57 +206,85 @@ def build_youtube_timestamp_url(video_id: str, timestamp_seconds: int) -> str:
 
 
 def init_database(db_path: str | None = None) -> None:
-    with _connect(db_path) as connection:
-        connection.execute(
-            """
-            CREATE TABLE IF NOT EXISTS jobs (
-                id TEXT PRIMARY KEY,
-                youtube_url TEXT NOT NULL,
-                status TEXT NOT NULL,
-                recipe_id TEXT,
-                error_message TEXT,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            )
-            """
+    _execute_query(
+        db_path,
+        """
+        CREATE TABLE IF NOT EXISTS jobs (
+            id TEXT PRIMARY KEY,
+            youtube_url TEXT NOT NULL,
+            status TEXT NOT NULL,
+            recipe_id TEXT,
+            error_message TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
         )
-        connection.execute(
-            """
-            CREATE TABLE IF NOT EXISTS recipes (
-                id TEXT PRIMARY KEY,
-                youtube_url TEXT NOT NULL,
-                youtube_video_id TEXT NOT NULL,
-                title_en TEXT NOT NULL,
-                title_si TEXT NOT NULL,
-                base_servings INTEGER NOT NULL,
-                cooking_method TEXT NOT NULL,
-                ingredients_json TEXT NOT NULL,
-                ingredients_spoken_script_si TEXT NOT NULL,
-                ingredients_audio_url TEXT NOT NULL,
-                steps_json TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            )
-            """
+        """,
+    )
+    _execute_query(
+        db_path,
+        """
+        CREATE TABLE IF NOT EXISTS recipes (
+            id TEXT PRIMARY KEY,
+            youtube_url TEXT NOT NULL,
+            youtube_video_id TEXT NOT NULL,
+            title_en TEXT NOT NULL,
+            title_si TEXT NOT NULL,
+            base_servings INTEGER NOT NULL,
+            cooking_method TEXT NOT NULL,
+            ingredients_json TEXT NOT NULL,
+            ingredients_spoken_script_si TEXT NOT NULL,
+            ingredients_audio_url TEXT NOT NULL,
+            steps_json TEXT NOT NULL,
+            created_at TEXT NOT NULL
         )
-        connection.commit()
+        """,
+    )
+    _execute_query(
+        db_path,
+        "CREATE INDEX IF NOT EXISTS idx_recipes_youtube_video_id ON recipes (youtube_video_id)",
+    )
 
 
 def create_job(youtube_url: str, db_path: str | None = None) -> JobResponse:
     job_id = uuid4().hex[:12]
     now = _utc_now_iso()
-    with _connect(db_path) as connection:
-        connection.execute(
-            """
-            INSERT INTO jobs (id, youtube_url, status, recipe_id, error_message, created_at, updated_at)
-            VALUES (?, ?, ?, NULL, NULL, ?, ?)
-            """,
-            (job_id, youtube_url, JobStatus.PENDING.value, now, now),
-        )
-        connection.commit()
+    _execute_query(
+        db_path,
+        """
+        INSERT INTO jobs (id, youtube_url, status, recipe_id, error_message, created_at, updated_at)
+        VALUES (?, ?, ?, NULL, NULL, ?, ?)
+        """,
+        (job_id, youtube_url, JobStatus.PENDING.value, now, now),
+    )
     return JobResponse(
         id=job_id,
         youtube_url=youtube_url,
         status=JobStatus.PENDING,
+        created_at=now,
+        updated_at=now,
+    )
+
+
+def create_completed_job(
+    youtube_url: str,
+    recipe_id: str,
+    db_path: str | None = None,
+) -> JobResponse:
+    job_id = uuid4().hex[:12]
+    now = _utc_now_iso()
+    _execute_query(
+        db_path,
+        """
+        INSERT INTO jobs (id, youtube_url, status, recipe_id, error_message, created_at, updated_at)
+        VALUES (?, ?, ?, ?, NULL, ?, ?)
+        """,
+        (job_id, youtube_url, JobStatus.COMPLETED.value, recipe_id, now, now),
+    )
+    return JobResponse(
+        id=job_id,
+        youtube_url=youtube_url,
+        status=JobStatus.COMPLETED,
+        recipe_id=recipe_id,
         created_at=now,
         updated_at=now,
     )
@@ -216,24 +298,27 @@ def update_job_status(
     db_path: str | None = None,
 ) -> None:
     now = _utc_now_iso()
-    with _connect(db_path) as connection:
-        connection.execute(
-            """
-            UPDATE jobs
-            SET status = ?,
-                recipe_id = COALESCE(?, recipe_id),
-                error_message = ?,
-                updated_at = ?
-            WHERE id = ?
-            """,
-            (status.value, recipe_id, error_message, now, job_id),
-        )
-        connection.commit()
+    _execute_query(
+        db_path,
+        """
+        UPDATE jobs
+        SET status = ?,
+            recipe_id = COALESCE(?, recipe_id),
+            error_message = ?,
+            updated_at = ?
+        WHERE id = ?
+        """,
+        (status.value, recipe_id, error_message, now, job_id),
+    )
 
 
 def get_job(job_id: str, db_path: str | None = None) -> JobResponse | None:
-    with _connect(db_path) as connection:
-        row = connection.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    row = _execute_query(
+        db_path,
+        "SELECT * FROM jobs WHERE id = ?",
+        (job_id,),
+        fetch_one=True,
+    )
     if row is None:
         return None
     return JobResponse(
@@ -256,42 +341,46 @@ def save_recipe(recipe: RecipeResponse, db_path: str | None = None) -> None:
         [step.model_dump() for step in recipe.steps],
         ensure_ascii=False,
     )
-    with _connect(db_path) as connection:
-        connection.execute(
-            """
-            INSERT OR REPLACE INTO recipes (
-                id, youtube_url, youtube_video_id, title_en, title_si, base_servings,
-                cooking_method, ingredients_json, ingredients_spoken_script_si,
-                ingredients_audio_url, steps_json, created_at
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                recipe.id,
-                recipe.youtube_url,
-                recipe.youtube_video_id,
-                recipe.title_en,
-                recipe.title_si,
-                recipe.base_servings,
-                recipe.cooking_method,
-                ingredients_json,
-                recipe.ingredients_spoken_script_si,
-                recipe.ingredients_audio_url,
-                steps_json,
-                recipe.created_at,
-            ),
+    _execute_query(
+        db_path,
+        """
+        INSERT INTO recipes (
+            id, youtube_url, youtube_video_id, title_en, title_si, base_servings,
+            cooking_method, ingredients_json, ingredients_spoken_script_si,
+            ingredients_audio_url, steps_json, created_at
         )
-        connection.commit()
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (id) DO UPDATE SET
+            youtube_url = EXCLUDED.youtube_url,
+            youtube_video_id = EXCLUDED.youtube_video_id,
+            title_en = EXCLUDED.title_en,
+            title_si = EXCLUDED.title_si,
+            base_servings = EXCLUDED.base_servings,
+            cooking_method = EXCLUDED.cooking_method,
+            ingredients_json = EXCLUDED.ingredients_json,
+            ingredients_spoken_script_si = EXCLUDED.ingredients_spoken_script_si,
+            ingredients_audio_url = EXCLUDED.ingredients_audio_url,
+            steps_json = EXCLUDED.steps_json,
+            created_at = EXCLUDED.created_at
+        """,
+        (
+            recipe.id,
+            recipe.youtube_url,
+            recipe.youtube_video_id,
+            recipe.title_en,
+            recipe.title_si,
+            recipe.base_servings,
+            recipe.cooking_method,
+            ingredients_json,
+            recipe.ingredients_spoken_script_si,
+            recipe.ingredients_audio_url,
+            steps_json,
+            recipe.created_at,
+        ),
+    )
 
 
-def get_recipe(recipe_id: str, db_path: str | None = None) -> RecipeResponse | None:
-    with _connect(db_path) as connection:
-        row = connection.execute(
-            "SELECT * FROM recipes WHERE id = ?",
-            (recipe_id,),
-        ).fetchone()
-    if row is None:
-        return None
+def _row_to_recipe(row: dict[str, Any]) -> RecipeResponse:
     raw_ingredients: list[dict[str, Any]] = json.loads(row["ingredients_json"])
     raw_steps: list[dict[str, Any]] = json.loads(row["steps_json"])
     return RecipeResponse(
@@ -308,3 +397,43 @@ def get_recipe(recipe_id: str, db_path: str | None = None) -> RecipeResponse | N
         steps=[LocalizedStep(**item) for item in raw_steps],
         created_at=row["created_at"],
     )
+
+
+def get_recipe(recipe_id: str, db_path: str | None = None) -> RecipeResponse | None:
+    row = _execute_query(
+        db_path,
+        "SELECT * FROM recipes WHERE id = ?",
+        (recipe_id,),
+        fetch_one=True,
+    )
+    if row is None:
+        return None
+    return _row_to_recipe(row)
+
+
+def get_recipe_by_video_id(
+    youtube_video_id: str,
+    db_path: str | None = None,
+) -> RecipeResponse | None:
+    row = _execute_query(
+        db_path,
+        "SELECT * FROM recipes WHERE youtube_video_id = ? ORDER BY created_at DESC LIMIT 1",
+        (youtube_video_id,),
+        fetch_one=True,
+    )
+    if row is None:
+        return None
+    return _row_to_recipe(row)
+
+
+def list_recipes(
+    limit: int = 12,
+    db_path: str | None = None,
+) -> list[RecipeResponse]:
+    clamped_limit = max(1, min(50, int(limit)))
+    rows = _execute_query_all(
+        db_path,
+        "SELECT * FROM recipes ORDER BY created_at DESC LIMIT ?",
+        (clamped_limit,),
+    )
+    return [_row_to_recipe(row) for row in rows]

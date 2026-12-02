@@ -27,7 +27,8 @@
     "Cardamom": "එනසාල්",
     "Cinnamon": "කුරුඳු",
     "Curry leaves": "කරපිංචා",
-    "Pandan leaf": "රම්පේ"
+    "Pandan leaf": "රම්පේ",
+    "Garlic cloves": "සුදුළූණු බික්"
   },
   "scaling_physics": {
     "linear_categories": ["protein", "liquid", "produce", "grain", "fat", "other"],

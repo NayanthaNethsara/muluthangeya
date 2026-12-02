@@ -141,6 +141,7 @@ async def test_process_recipe_job_pipeline(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCAL_AUDIO_DIR", str(audio_dir))
     monkeypatch.setenv("S3_BUCKET_NAME", "")
     monkeypatch.setenv("PUBLIC_API_BASE_URL", "http://testserver")
+    monkeypatch.setenv("TTS_PROVIDER", "gemini")
     init_database(db_path)
 
     job = create_job("https://www.youtube.com/watch?v=dQw4w9WgXcQ", db_path=db_path)
@@ -263,6 +264,7 @@ async def test_langgraph_qa_tools_and_checkpoint_persistence(tmp_path, monkeypat
     monkeypatch.setenv("LOCAL_AUDIO_DIR", str(audio_dir))
     monkeypatch.setenv("S3_BUCKET_NAME", "")
     monkeypatch.setenv("PUBLIC_API_BASE_URL", "http://testserver")
+    monkeypatch.setenv("TTS_PROVIDER", "gemini")
     init_database(db_path)
 
     recipe = RecipeResponse(
@@ -401,6 +403,7 @@ async def test_fastapi_routes_end_to_end(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCAL_AUDIO_DIR", str(audio_dir))
     monkeypatch.setenv("S3_BUCKET_NAME", "")
     monkeypatch.setenv("PUBLIC_API_BASE_URL", "http://testserver")
+    monkeypatch.setenv("TTS_PROVIDER", "gemini")
 
     async def fake_generate_content(**kwargs):
         model = kwargs["model"]
@@ -480,20 +483,49 @@ async def test_fastapi_routes_end_to_end(tmp_path, monkeypatch):
             transport=httpx.ASGITransport(app=app),
             base_url="http://testserver",
         ) as http_client:
+            assert (await http_client.get("/auth/me")).status_code == 401
+            assert (await http_client.get("/recipes")).status_code == 401
+            assert (
+                await http_client.post(
+                    "/jobs",
+                    json={"youtube_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
+                )
+            ).status_code == 401
+
+            bad_login = await http_client.post(
+                "/auth/login",
+                json={"username": "admin", "password": "wrong-password"},
+            )
+            assert bad_login.status_code == 401
+
+            good_login = await http_client.post(
+                "/auth/login",
+                json={"username": "admin", "password": "muluthangeya123"},
+            )
+            assert good_login.status_code == 200
+            token = good_login.json()["access_token"]
+            auth_headers = {"Authorization": f"Bearer {token}"}
+
+            me_response = await http_client.get("/auth/me", headers=auth_headers)
+            assert me_response.status_code == 200
+            assert me_response.json()["username"] == "admin"
+
             bad_job = await http_client.post(
                 "/jobs",
+                headers=auth_headers,
                 json={"youtube_url": "https://example.com/not-youtube"},
             )
             assert bad_job.status_code == 422
 
             created_job = await http_client.post(
                 "/jobs",
+                headers=auth_headers,
                 json={"youtube_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
             )
             assert created_job.status_code == 202
             job_id = created_job.json()["id"]
 
-            job_status = await http_client.get(f"/jobs/{job_id}")
+            job_status = await http_client.get(f"/jobs/{job_id}", headers=auth_headers)
             assert job_status.status_code == 200
             job_data = job_status.json()
             assert job_data["status"] == "COMPLETED"
@@ -502,6 +534,14 @@ async def test_fastapi_routes_end_to_end(tmp_path, monkeypatch):
             recipe_response = await http_client.get(f"/recipes/{recipe_id}")
             assert recipe_response.status_code == 200
             assert recipe_response.json()["title_si"] == "තක්කාලි සුප්"
+
+            recipes_list_response = await http_client.get(
+                "/recipes",
+                headers=auth_headers,
+            )
+            assert recipes_list_response.status_code == 200
+            listed_ids = [item["id"] for item in recipes_list_response.json()]
+            assert recipe_id in listed_ids
 
             ask_text = await http_client.post(
                 "/ask",
@@ -521,3 +561,83 @@ async def test_fastapi_routes_end_to_end(tmp_path, monkeypatch):
             )
             assert ask_audio.status_code == 200
             assert ask_audio.json()["answer_text_si"]
+
+            cached_job = await http_client.post(
+                "/jobs",
+                headers=auth_headers,
+                json={"youtube_url": "https://youtu.be/dQw4w9WgXcQ"},
+            )
+            assert cached_job.status_code == 202
+            cached_data = cached_job.json()
+            assert cached_data["status"] == "COMPLETED"
+            assert cached_data["recipe_id"] == recipe_id
+
+
+@pytest.mark.asyncio
+async def test_edge_tts_provider_streams_mp3(tmp_path, monkeypatch):
+    import worker
+
+    audio_dir = tmp_path / "audio"
+    monkeypatch.setenv("LOCAL_AUDIO_DIR", str(audio_dir))
+    monkeypatch.setenv("S3_BUCKET_NAME", "")
+    monkeypatch.setenv("PUBLIC_API_BASE_URL", "http://testserver")
+    monkeypatch.setenv("TTS_PROVIDER", "edge")
+    monkeypatch.setenv("EDGE_TTS_VOICE", "si-LK-ThiliniNeural")
+
+    captured = {}
+
+    class FakeCommunicate:
+        def __init__(self, text: str, voice: str, rate: str = "+0%"):
+            captured["text"] = text
+            captured["voice"] = voice
+            captured["rate"] = rate
+
+        async def stream(self):
+            yield {"type": "audio", "data": b"ID3-fake-mp3-chunk-1"}
+            yield {"type": "WordBoundary", "text": "test"}
+            yield {"type": "audio", "data": b"-chunk-2"}
+
+    monkeypatch.setattr(worker.edge_tts, "Communicate", FakeCommunicate)
+
+    url = await worker.synthesize_sinhala_speech("ආයුබෝවන්", "recipes/edge-1/ingredients.mp3")
+    assert url == "http://testserver/audio/recipes/edge-1/ingredients.mp3"
+    assert captured == {"text": "ආයුබෝවන්", "voice": "si-LK-ThiliniNeural", "rate": "-12%"}
+    written_file = audio_dir / "recipes" / "edge-1" / "ingredients.mp3"
+    assert written_file.read_bytes() == b"ID3-fake-mp3-chunk-1-chunk-2"
+
+
+@pytest.mark.asyncio
+async def test_auto_tts_falls_back_to_edge_on_quota_error(tmp_path, monkeypatch):
+    import worker
+
+    audio_dir = tmp_path / "audio"
+    monkeypatch.setenv("LOCAL_AUDIO_DIR", str(audio_dir))
+    monkeypatch.setenv("S3_BUCKET_NAME", "")
+    monkeypatch.setenv("PUBLIC_API_BASE_URL", "http://testserver")
+    monkeypatch.setenv("TTS_PROVIDER", "auto")
+    monkeypatch.setenv("EDGE_TTS_VOICE", "si-LK-ThiliniNeural")
+
+    async def fail_with_daily_quota(**kwargs):
+        raise RuntimeError(
+            "429 RESOURCE_EXHAUSTED GenerateRequestsPerDayPerProjectPerModel-FreeTier"
+        )
+
+    class FakeCommunicate:
+        def __init__(self, text: str, voice: str, rate: str = "+0%"):
+            self.text = text
+            self.voice = voice
+            self.rate = rate
+
+        async def stream(self):
+            yield {"type": "audio", "data": b"ID3-edge-fallback"}
+
+    monkeypatch.setattr(worker.edge_tts, "Communicate", FakeCommunicate)
+    client = _MockGenAIClient(fail_with_daily_quota)
+
+    url = await worker.synthesize_sinhala_speech(
+        "ආයුබෝවන්",
+        "recipes/auto-1/step-1.mp3",
+        client=client,
+    )
+    assert url == "http://testserver/audio/recipes/auto-1/step-1.mp3"
+    assert (audio_dir / "recipes" / "auto-1" / "step-1.mp3").read_bytes() == b"ID3-edge-fallback"

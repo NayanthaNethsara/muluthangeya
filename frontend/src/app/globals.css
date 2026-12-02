@@ -1,75 +1,44 @@
 @import "tailwindcss";
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
-  --background: #faf6f0;
-  --foreground: #1e1812;
-  --surface: #ffffff;
-  --surface-elevated: #f3ece1;
-  --muted: #ebe2d5;
-  --muted-foreground: #5e5347;
-  --border: #c9baa6;
+  --background: #ffffff;
+  --foreground: #18181b;
+  --surface: #f6f5f2;
+  --surface-card: #ffffff;
+  --surface-elevated: #efede8;
+  --muted: #eae8e2;
+  --muted-foreground: #78756e;
+  --border: #e8e6e0;
+  --border-strong: #d2cfc7;
 
-  --primary: #9e3b1c;
+  --primary: #18181b;
   --primary-foreground: #ffffff;
-  --primary-subtle: #f7e4dc;
+  --primary-subtle: #eae8e2;
 
-  --success: #166534;
+  --accent-warm: #f6e4cf;
+  --accent-warm-foreground: #7a4b1e;
+
+  --success: #15803d;
   --success-foreground: #ffffff;
-  --success-subtle: #dcfce7;
+  --success-subtle: #e2f4e7;
 
-  --warning: #854d0e;
+  --warning: #a16207;
   --warning-foreground: #ffffff;
-  --warning-subtle: #fef3c7;
+  --warning-subtle: #fdf1d2;
 
   --reference: #1d4ed8;
   --reference-foreground: #ffffff;
-  --reference-subtle: #dbeafe;
+  --reference-subtle: #e4eefc;
 
   --recording: #0f766e;
   --recording-foreground: #ffffff;
-  --recording-subtle: #ccfbf1;
+  --recording-subtle: #daf4ef;
 
   --destructive: #b91c1c;
   --destructive-foreground: #ffffff;
-  --destructive-subtle: #fee2e2;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #14110e;
-    --foreground: #f5efe6;
-    --surface: #1f1a15;
-    --surface-elevated: #2a231c;
-    --muted: #332b23;
-    --muted-foreground: #c4b7a6;
-    --border: #52463a;
-
-    --primary: #ea8c6b;
-    --primary-foreground: #1a0b06;
-    --primary-subtle: #3d1d12;
-
-    --success: #4ade80;
-    --success-foreground: #052e16;
-    --success-subtle: #143620;
-
-    --warning: #fbbf24;
-    --warning-foreground: #271702;
-    --warning-subtle: #3d2a08;
-
-    --reference: #93c5fd;
-    --reference-foreground: #0c1f3d;
-    --reference-subtle: #172b4d;
-
-    --recording: #5eead4;
-    --recording-foreground: #042f2e;
-    --recording-subtle: #113b37;
-
-    --destructive: #fca5a5;
-    --destructive-foreground: #3b0808;
-    --destructive-subtle: #451212;
-  }
+  --destructive-subtle: #fde4e4;
 }
 
 @media (forced-colors: active) {
@@ -77,12 +46,17 @@
     --background: Canvas;
     --foreground: CanvasText;
     --surface: Canvas;
+    --surface-card: Canvas;
     --surface-elevated: Canvas;
     --muted: Canvas;
     --muted-foreground: GrayText;
     --border: ButtonBorder;
+    --border-strong: ButtonBorder;
     --primary: Highlight;
     --primary-foreground: HighlightText;
+    --primary-subtle: Canvas;
+    --accent-warm: Canvas;
+    --accent-warm-foreground: CanvasText;
     --success: Highlight;
     --success-foreground: HighlightText;
     --warning: Highlight;
@@ -100,14 +74,19 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-surface: var(--surface);
+  --color-surface-card: var(--surface-card);
   --color-surface-elevated: var(--surface-elevated);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
 
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary-subtle: var(--primary-subtle);
+
+  --color-accent-warm: var(--accent-warm);
+  --color-accent-warm-foreground: var(--accent-warm-foreground);
 
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
@@ -148,16 +127,71 @@ select {
 }
 
 :where(a:any-link, button, input, textarea, select):focus-visible {
-  outline: 3px solid var(--primary);
+  outline: 2px solid var(--reference);
   outline-offset: 2px;
 }
 
 @media (pointer: coarse) {
   button,
-  input,
+  input:not([type="range"]),
   a[role="button"] {
-    min-height: 52px;
+    min-height: 44px;
   }
+}
+
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.audio-scrubber {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 22px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.audio-scrubber::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    to right,
+    var(--primary) var(--scrub-progress, 0%),
+    var(--border-strong) var(--scrub-progress, 0%)
+  );
+}
+
+.audio-scrubber::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 10px;
+  height: 10px;
+  margin-top: -3.5px;
+  border-radius: 9999px;
+  background-color: var(--primary);
+  border: 1px solid var(--primary);
+}
+
+.audio-scrubber::-moz-range-track {
+  height: 3px;
+  border-radius: 9999px;
+  background-color: var(--border-strong);
+}
+
+.audio-scrubber::-moz-range-progress {
+  height: 3px;
+  border-radius: 9999px;
+  background-color: var(--primary);
+}
+
+.audio-scrubber::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background-color: var(--primary);
+  border: 1px solid var(--primary);
 }
 
 .visually-hidden:where(:not(:focus-within, :active)) {

@@ -30,7 +30,7 @@ export default function RootLayout({
       lang="en"
       className={`${plusJakartaSans.variable} ${notoSansSinhala.variable}`}
     >
-      <body className="min-h-dvh bg-background text-foreground antialiased">
+      <body className="min-h-dvh bg-background text-foreground antialiased selection:bg-primary selection:text-primary-foreground">
         {children}
       </body>
     </html>

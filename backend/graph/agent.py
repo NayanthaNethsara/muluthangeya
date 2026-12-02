@@ -5,10 +5,11 @@ from typing import Any
 from uuid import uuid4
 
 from google.genai import types
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.graph import END, START, StateGraph
 
-from db import get_recipe
+from db import get_recipe, is_postgres_target
 from graph.state import ChefState
 from graph.tools import CHEF_ASSISTANT_TOOLS, scale_servings, show_video_moment
 from kb.prompts import build_qa_system_prompt, load_culinary_rules
@@ -73,9 +74,15 @@ def _build_conversation_contents(
 
 
 @asynccontextmanager
-async def open_checkpointer(checkpoint_db_path: str):
-    Path(checkpoint_db_path).parent.mkdir(parents=True, exist_ok=True)
-    async with AsyncSqliteSaver.from_conn_string(checkpoint_db_path) as checkpointer:
+async def open_checkpointer(checkpoint_target: str):
+    if is_postgres_target(checkpoint_target):
+        async with AsyncPostgresSaver.from_conn_string(checkpoint_target) as checkpointer:
+            await checkpointer.setup()
+            yield checkpointer
+        return
+
+    Path(checkpoint_target).parent.mkdir(parents=True, exist_ok=True)
+    async with AsyncSqliteSaver.from_conn_string(checkpoint_target) as checkpointer:
         await checkpointer.setup()
         yield checkpointer
 

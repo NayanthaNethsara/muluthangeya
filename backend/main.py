@@ -2,9 +2,12 @@ import os
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from auth import issue_auth_token, require_sender_auth, verify_credentials
 
 from db import (
     AskResponse,
@@ -12,16 +15,34 @@ from db import (
     JobResponse,
     RecipeResponse,
     UiAction,
+    create_completed_job,
     create_job,
     extract_youtube_video_id,
-    get_default_db_path,
+    get_default_db_target,
     get_job,
     get_recipe,
+    get_recipe_by_video_id,
     init_database,
+    is_postgres_target,
+    list_recipes,
 )
 from graph.agent import build_chef_graph, open_checkpointer
 from storage import get_local_audio_dir
 from worker import process_recipe_job
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class LoginResponse(BaseModel):
+    access_token: str
+    username: str
+
+
+class AuthUserResponse(BaseModel):
+    username: str
 
 
 def _get_allowed_origins() -> list[str]:
@@ -34,10 +55,11 @@ def create_app(
     checkpoint_db_path: str | None = None,
     genai_client: Any | None = None,
 ) -> FastAPI:
-    resolved_db_path = db_path or get_default_db_path()
-    resolved_checkpoint_path = checkpoint_db_path or os.getenv(
-        "CHECKPOINT_DB_PATH",
-        "./data/checkpoints.db",
+    resolved_db_path = db_path or get_default_db_target()
+    resolved_checkpoint_path = checkpoint_db_path or (
+        resolved_db_path
+        if is_postgres_target(resolved_db_path)
+        else os.getenv("CHECKPOINT_DB_PATH", "./data/checkpoints.db")
     )
 
     @asynccontextmanager
@@ -75,17 +97,48 @@ def create_app(
     async def health() -> dict[str, str]:
         return {"status": "ok"}
 
-    @application.post("/jobs", response_model=JobResponse, status_code=202)
+    @application.post("/auth/login", response_model=LoginResponse)
+    async def login(payload: LoginRequest) -> LoginResponse:
+        if not verify_credentials(payload.username, payload.password):
+            raise HTTPException(status_code=401, detail="Invalid username or password.")
+        cleaned_username = payload.username.strip()
+        return LoginResponse(
+            access_token=issue_auth_token(cleaned_username),
+            username=cleaned_username,
+        )
+
+    @application.get("/auth/me", response_model=AuthUserResponse)
+    async def read_current_user(
+        username: str = Depends(require_sender_auth),
+    ) -> AuthUserResponse:
+        return AuthUserResponse(username=username)
+
+    @application.post(
+        "/jobs",
+        response_model=JobResponse,
+        status_code=202,
+        dependencies=[Depends(require_sender_auth)],
+    )
     async def create_recipe_job(
         payload: CreateJobRequest,
         background_tasks: BackgroundTasks,
     ) -> JobResponse:
         try:
-            extract_youtube_video_id(payload.youtube_url)
+            video_id = extract_youtube_video_id(payload.youtube_url)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-        job = create_job(payload.youtube_url.strip(), db_path=resolved_db_path)
+        cleaned_url = payload.youtube_url.strip()
+        if not payload.force_refresh:
+            cached_recipe = get_recipe_by_video_id(video_id, db_path=resolved_db_path)
+            if cached_recipe is not None:
+                return create_completed_job(
+                    cleaned_url,
+                    cached_recipe.id,
+                    db_path=resolved_db_path,
+                )
+
+        job = create_job(cleaned_url, db_path=resolved_db_path)
         background_tasks.add_task(
             process_recipe_job,
             job.id,
@@ -95,12 +148,24 @@ def create_app(
         )
         return job
 
-    @application.get("/jobs/{job_id}", response_model=JobResponse)
+    @application.get(
+        "/jobs/{job_id}",
+        response_model=JobResponse,
+        dependencies=[Depends(require_sender_auth)],
+    )
     async def read_job(job_id: str) -> JobResponse:
         job = get_job(job_id, db_path=resolved_db_path)
         if job is None:
             raise HTTPException(status_code=404, detail="Job not found.")
         return job
+
+    @application.get(
+        "/recipes",
+        response_model=list[RecipeResponse],
+        dependencies=[Depends(require_sender_auth)],
+    )
+    async def read_recent_recipes(limit: int = 12) -> list[RecipeResponse]:
+        return list_recipes(limit=limit, db_path=resolved_db_path)
 
     @application.get("/recipes/{recipe_id}", response_model=RecipeResponse)
     async def read_recipe(recipe_id: str) -> RecipeResponse:

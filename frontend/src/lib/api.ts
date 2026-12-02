@@ -84,6 +84,39 @@ export interface AskKitchenAssistantParams {
   audioBlob?: Blob;
 }
 
+const AUTH_TOKEN_KEY = "muluthangeya_auth_token";
+
+export class UnauthorizedError extends Error {
+  constructor(message = "Authentication required.") {
+    super(message);
+    this.name = "UnauthorizedError";
+  }
+}
+
+export function getStoredAuthToken(): string | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  return window.localStorage.getItem(AUTH_TOKEN_KEY);
+}
+
+export function setStoredAuthToken(token: string): void {
+  if (typeof window !== "undefined") {
+    window.localStorage.setItem(AUTH_TOKEN_KEY, token);
+  }
+}
+
+export function clearStoredAuthToken(): void {
+  if (typeof window !== "undefined") {
+    window.localStorage.removeItem(AUTH_TOKEN_KEY);
+  }
+}
+
+function getAuthHeaders(): Record<string, string> {
+  const token = getStoredAuthToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 function getApiBaseUrl(): string {
   return (
     process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, "") ||
@@ -103,26 +136,72 @@ async function parseErrorMessage(response: Response): Promise<string> {
   return `Request failed with status ${response.status}`;
 }
 
-export async function createRecipeJob(youtubeUrl: string): Promise<JobResponse> {
-  const response = await fetch(`${getApiBaseUrl()}/jobs`, {
+async function handleProtectedResponse<T>(response: Response): Promise<T> {
+  if (response.status === 401) {
+    clearStoredAuthToken();
+    throw new UnauthorizedError(await parseErrorMessage(response));
+  }
+  if (!response.ok) {
+    throw new Error(await parseErrorMessage(response));
+  }
+  return (await response.json()) as T;
+}
+
+export async function loginDemoUser(
+  username: string,
+  password: string
+): Promise<{ access_token: string; username: string }> {
+  const response = await fetch(`${getApiBaseUrl()}/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ youtube_url: youtubeUrl }),
+    body: JSON.stringify({ username, password }),
   });
   if (!response.ok) {
     throw new Error(await parseErrorMessage(response));
   }
-  return (await response.json()) as JobResponse;
+  const data = (await response.json()) as {
+    access_token: string;
+    username: string;
+  };
+  setStoredAuthToken(data.access_token);
+  return data;
+}
+
+export async function fetchCurrentUser(): Promise<{ username: string }> {
+  const response = await fetch(`${getApiBaseUrl()}/auth/me`, {
+    headers: getAuthHeaders(),
+    cache: "no-store",
+  });
+  return handleProtectedResponse<{ username: string }>(response);
+}
+
+export async function createRecipeJob(
+  youtubeUrl: string,
+  forceRefresh = false
+): Promise<JobResponse> {
+  const response = await fetch(`${getApiBaseUrl()}/jobs`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...getAuthHeaders(),
+    },
+    body: JSON.stringify({
+      youtube_url: youtubeUrl,
+      force_refresh: forceRefresh,
+    }),
+  });
+  return handleProtectedResponse<JobResponse>(response);
 }
 
 export async function fetchJobStatus(jobId: string): Promise<JobResponse> {
-  const response = await fetch(`${getApiBaseUrl()}/jobs/${encodeURIComponent(jobId)}`, {
-    cache: "no-store",
-  });
-  if (!response.ok) {
-    throw new Error(await parseErrorMessage(response));
-  }
-  return (await response.json()) as JobResponse;
+  const response = await fetch(
+    `${getApiBaseUrl()}/jobs/${encodeURIComponent(jobId)}`,
+    {
+      headers: getAuthHeaders(),
+      cache: "no-store",
+    }
+  );
+  return handleProtectedResponse<JobResponse>(response);
 }
 
 export async function fetchRecipe(recipeId: string): Promise<RecipeResponse> {
@@ -134,6 +213,17 @@ export async function fetchRecipe(recipeId: string): Promise<RecipeResponse> {
     throw new Error(await parseErrorMessage(response));
   }
   return (await response.json()) as RecipeResponse;
+}
+
+export async function fetchRecentRecipes(limit = 12): Promise<RecipeResponse[]> {
+  const response = await fetch(
+    `${getApiBaseUrl()}/recipes?limit=${encodeURIComponent(String(limit))}`,
+    {
+      headers: getAuthHeaders(),
+      cache: "no-store",
+    }
+  );
+  return handleProtectedResponse<RecipeResponse[]>(response);
 }
 
 export async function askKitchenAssistant(
@@ -180,4 +270,31 @@ export function buildYouTubeTimestampUrl(
 ): string {
   const safeSeconds = Math.max(0, Math.floor(timestampSeconds));
   return `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&t=${safeSeconds}s`;
+}
+
+export function extractYouTubeVideoId(url: string): string | null {
+  try {
+    const parsed = new URL(url.trim());
+    const host = parsed.hostname.toLowerCase();
+    let videoId: string | null = null;
+    if (host === "youtu.be") {
+      videoId = parsed.pathname.split("/").filter(Boolean)[0] ?? null;
+    } else if (host === "youtube.com" || host.endsWith(".youtube.com")) {
+      if (parsed.pathname === "/watch") {
+        videoId = parsed.searchParams.get("v");
+      } else {
+        const parts = parsed.pathname.split("/").filter(Boolean);
+        if (parts.length >= 2 && ["shorts", "embed", "live"].includes(parts[0])) {
+          videoId = parts[1];
+        }
+      }
+    }
+    return videoId && /^[A-Za-z0-9_-]{11}$/.test(videoId) ? videoId : null;
+  } catch {
+    return null;
+  }
+}
+
+export function buildYouTubeThumbnailUrl(videoId: string): string {
+  return `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg`;
 }

@@ -19,17 +19,15 @@ interface VoiceAskBarProps {
     targetServings: number,
     ingredients: LocalizedIngredient[]
   ) => void;
+  onSeekVideo?: (timestampSeconds: number) => void;
+  className?: string;
 }
 
 function resolveSupportedAudioMimeType(): string {
   if (typeof MediaRecorder === "undefined") {
     return "";
   }
-  const candidates = [
-    "audio/webm;codecs=opus",
-    "audio/webm",
-    "audio/mp4",
-  ];
+  const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
   for (const mimeType of candidates) {
     if (MediaRecorder.isTypeSupported(mimeType)) {
       return mimeType;
@@ -45,6 +43,8 @@ export function VoiceAskBar({
   activePlayerId,
   onActivatePlayer,
   onScaleServings,
+  onSeekVideo,
+  className = "",
 }: VoiceAskBarProps) {
   const inputId = useId();
   const [questionText, setQuestionText] = useState("");
@@ -67,10 +67,7 @@ export function VoiceAskBar({
     };
   }, []);
 
-  async function submitQuestion(params: {
-    text?: string;
-    audioBlob?: Blob;
-  }) {
+  async function submitQuestion(params: { text?: string; audioBlob?: Blob }) {
     setIsSubmitting(true);
     setErrorMessage(null);
     try {
@@ -107,8 +104,13 @@ export function VoiceAskBar({
     if (isSubmitting || isRecording) {
       return;
     }
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      setErrorMessage("මෙම බ්‍රව්සරයේ හඬ පටිගත කිරීමට සහාය නොදක්වයි. කරුණාකර පහතින් ටයිප් කරන්න.");
+    if (
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === "undefined"
+    ) {
+      setErrorMessage(
+        "මෙම බ්‍රව්සරයේ හඬ පටිගත කිරීමට සහාය නොදක්වයි. ටයිප් කර අසන්න."
+      );
       return;
     }
 
@@ -144,7 +146,9 @@ export function VoiceAskBar({
       recorder.start();
       setIsRecording(true);
     } catch {
-      setErrorMessage("මයික්‍රෆෝනය සඳහා අවසර ලැබුණේ නැත. පහතින් ප්‍රශ්නය ටයිප් කර අසන්න.");
+      setErrorMessage(
+        "මයික්‍රෆෝනය සඳහා අවසර ලැබුණේ නැත. ප්‍රශ්නය ටයිප් කර අසන්න."
+      );
       setIsRecording(false);
     }
   }
@@ -200,36 +204,36 @@ export function VoiceAskBar({
     }
   }
 
+  const hasText = questionText.trim().length > 0;
   const videoAction = latestReply?.ui_actions.find(
-    (action) => action.type === "show_video_moment" && action.video_url
+    (action) =>
+      action.type === "show_video_moment" &&
+      typeof action.timestamp_seconds === "number"
   );
 
   return (
-    <aside
-      aria-label="මුළුතැන්ගෙය හඬ සහායක"
-      className="sticky bottom-0 z-20 border-t border-border bg-surface/95 backdrop-blur-sm"
-    >
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-3 px-4 py-3">
+    <aside aria-label="මුළුතැන්ගෙය හඬ සහායක" className={className}>
+      <div className="flex flex-col gap-2">
         {(latestReply || errorMessage) && (
           <div
             role="status"
             aria-live="polite"
-            className={`rounded-2xl border p-3.5 ${
+            className={`rounded-xl border p-4 ${
               errorMessage
-                ? "border-destructive bg-destructive-subtle text-destructive"
-                : "border-border bg-surface-elevated text-foreground"
+                ? "border-destructive/30 bg-destructive-subtle text-destructive"
+                : "border-border bg-surface text-foreground"
             }`}
           >
             <div className="flex items-start justify-between gap-3">
               {errorMessage ? (
-                <div className="flex items-start gap-2 text-sm font-medium">
+                <div className="flex items-start gap-2.5 text-sm font-medium">
                   <AlertIcon className="mt-0.5 h-5 w-5 shrink-0" />
                   <p>{errorMessage}</p>
                 </div>
               ) : (
                 latestReply && (
-                  <div className="flex w-full flex-col gap-3">
-                    <p className="text-base leading-relaxed text-foreground">
+                  <div className="flex w-full flex-col gap-2.5">
+                    <p className="text-sm leading-relaxed text-foreground sm:text-base">
                       {latestReply.answer_text_si}
                     </p>
                     <AudioPlayer
@@ -239,21 +243,23 @@ export function VoiceAskBar({
                       activePlayerId={activePlayerId}
                       onActivate={onActivatePlayer}
                       autoPlayOnChange
-                      compact
+                      variant="compact"
                     />
-                    {videoAction && videoAction.video_url && (
-                      <a
-                        href={videoAction.video_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-reference bg-reference-subtle px-4 py-2 text-sm font-semibold text-reference hover:opacity-90"
-                      >
-                        <VideoIcon className="h-4 w-4 shrink-0" />
-                        <span>
-                          {videoAction.label_si || "වීඩියෝවේ මෙම කොටස බලන්න"}
-                        </span>
-                      </a>
-                    )}
+                    {videoAction &&
+                      typeof videoAction.timestamp_seconds === "number" && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onSeekVideo?.(videoAction.timestamp_seconds ?? 0)
+                          }
+                          className="inline-flex min-h-9 w-fit items-center gap-2 rounded-lg bg-reference-subtle px-3.5 py-1.5 text-xs font-medium text-reference hover:opacity-90 sm:text-sm"
+                        >
+                          <VideoIcon className="h-4 w-4 shrink-0" />
+                          <span>
+                            {videoAction.label_si || "වීඩියෝවේ මෙම කොටස බලන්න"}
+                          </span>
+                        </button>
+                      )}
                   </div>
                 )
               )}
@@ -265,7 +271,7 @@ export function VoiceAskBar({
                   setErrorMessage(null);
                 }}
                 aria-label="පිළිතුර වසන්න"
-                className="shrink-0 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+                className="shrink-0 rounded-md border border-border bg-surface-card px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
               >
                 වසන්න
               </button>
@@ -273,38 +279,19 @@ export function VoiceAskBar({
           </div>
         )}
 
-        <div className="flex flex-col gap-2.5">
-          <button
-            type="button"
-            onPointerDown={handleMicPointerDown}
-            onPointerUp={handleMicPointerUp}
-            onKeyDown={handleMicKeyDown}
-            disabled={isSubmitting}
-            aria-pressed={isRecording}
-            className={`inline-flex min-h-14 w-full items-center justify-center gap-3 rounded-2xl px-5 py-3 text-base font-bold transition-colors disabled:opacity-60 ${
-              isRecording
-                ? "bg-recording text-recording-foreground"
-                : "bg-primary text-primary-foreground hover:opacity-95"
-            }`}
-          >
-            {isRecording ? (
-              <StopIcon className="h-6 w-6 shrink-0" />
-            ) : (
-              <MicIcon className="h-6 w-6 shrink-0" />
-            )}
-            <span>
-              {isSubmitting
-                ? "පිළිතුර සකසමින් පවතී..."
-                : isRecording
-                ? "අහගෙන ඉන්නවා — නවත්වන්න ඔබන්න"
-                : "ඔබාගෙන ප්‍රශ්නය අහන්න"}
-            </span>
-          </button>
+        <form
+          onSubmit={handleTextSubmit}
+          className="flex items-center gap-2 rounded-xl border border-border bg-surface p-1.5"
+        >
+          <label htmlFor={inputId} className="visually-hidden">
+            ප්‍රශ්නය ටයිප් කරන්න
+          </label>
 
-          <form onSubmit={handleTextSubmit} className="flex items-center gap-2">
-            <label htmlFor={inputId} className="visually-hidden">
-              ප්‍රශ්නය ටයිප් කරන්න
-            </label>
+          {isRecording ? (
+            <div className="flex min-h-10 flex-1 items-center rounded-lg border border-recording bg-recording-subtle px-3 text-xs font-medium text-recording sm:text-sm">
+              අහගෙන ඉන්නවා — නවත්වන්න ඔබන්න
+            </div>
+          ) : (
             <input
               id={inputId}
               name="question_text"
@@ -312,21 +299,49 @@ export function VoiceAskBar({
               value={questionText}
               onChange={(event) => setQuestionText(event.target.value)}
               onKeyDown={handleTextKeyDown}
-              placeholder="හෝ මෙතනින් ප්‍රශ්නය ටයිප් කරන්න..."
+              placeholder={
+                isSubmitting ? "පිළිතුර සකසමින්..." : "ප්‍රශ්නයක් අහන්න..."
+              }
               enterKeyHint="send"
-              disabled={isSubmitting || isRecording}
-              className="min-h-12 w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-foreground placeholder:text-muted-foreground disabled:opacity-60"
+              disabled={isSubmitting}
+              className="min-h-10 min-w-0 flex-1 rounded-lg border border-border bg-surface-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground disabled:opacity-60"
             />
+          )}
+
+          {hasText && !isRecording ? (
             <button
               type="submit"
-              disabled={isSubmitting || isRecording || !questionText.trim()}
+              disabled={isSubmitting}
               aria-label="ප්‍රශ්නය යවන්න"
-              className="inline-flex min-h-12 min-w-12 shrink-0 items-center justify-center rounded-xl border border-border bg-surface-elevated px-4 text-foreground hover:bg-muted disabled:opacity-50"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50"
             >
-              <SendIcon className="h-5 w-5" />
+              <SendIcon className="h-4 w-4" />
             </button>
-          </form>
-        </div>
+          ) : (
+            <button
+              type="button"
+              onPointerDown={handleMicPointerDown}
+              onPointerUp={handleMicPointerUp}
+              onKeyDown={handleMicKeyDown}
+              disabled={isSubmitting}
+              aria-pressed={isRecording}
+              aria-label={
+                isRecording ? "පටිගත කිරීම නවත්වන්න" : "හඬින් ප්‍රශ්නය අහන්න"
+              }
+              className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg disabled:opacity-50 ${
+                isRecording
+                  ? "bg-recording text-recording-foreground"
+                  : "bg-primary text-primary-foreground hover:opacity-90"
+              }`}
+            >
+              {isRecording ? (
+                <StopIcon className="h-5 w-5" />
+              ) : (
+                <MicIcon className="h-5 w-5" />
+              )}
+            </button>
+          )}
+        </form>
       </div>
     </aside>
   );
