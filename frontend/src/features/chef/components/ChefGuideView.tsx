@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   AlertCircle,
   ArrowLeft,
@@ -20,15 +20,18 @@ import { SinhalaAudioPlayer } from "@/components/media/SinhalaAudioPlayer";
 import { YouTubePlayer } from "@/components/media/YouTubePlayer";
 import { useChefGuide } from "@/features/chef/hooks/useChefGuide";
 import { useKitchenAiChat } from "@/features/chef/hooks/useKitchenAiChat";
-import { buildWhatsAppShareUrl } from "@/lib/share";
+import { buildRecipePagePath, buildWhatsAppShareUrl } from "@/lib/share";
 import { formatTimestamp } from "@/lib/youtube";
 import { KitchenAiChatSheet } from "./KitchenAiChatSheet";
 
 interface ChefGuideViewProps {
   recipeId: string;
+  shareToken: string;
 }
 
-export function ChefGuideView({ recipeId }: ChefGuideViewProps) {
+const subscribeNoop = () => () => {};
+
+export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
   const {
     recipe,
     channelName,
@@ -71,10 +74,13 @@ export function ChefGuideView({ recipeId }: ChefGuideViewProps) {
     handleNextTrack,
     handleRestartAudio,
     handleTrackEnded,
-  } = useChefGuide(recipeId);
+  } = useChefGuide(recipeId, shareToken);
+
+  const activeShareToken = recipe?.share_token || shareToken;
 
   const chat = useKitchenAiChat({
     recipeId,
+    shareToken: activeShareToken,
     currentStep: currentStepForAsk,
     currentServings,
     onScaleServings: handleScaleServings,
@@ -84,15 +90,13 @@ export function ChefGuideView({ recipeId }: ChefGuideViewProps) {
 
   const [copied, setCopied] = useState(false);
   const [copyStatusText, setCopyStatusText] = useState("");
-  const [shareableUrl, setShareableUrl] = useState("");
+  const shareOrigin = useSyncExternalStore(
+    subscribeNoop,
+    () => window.location.origin,
+    () => ""
+  );
   const copyTimerRef = useRef<number | null>(null);
   const lastAnnouncementRef = useRef("");
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      setShareableUrl(window.location.href);
-    }
-  }, [recipeId]);
 
   useEffect(() => {
     return () => {
@@ -108,9 +112,14 @@ export function ChefGuideView({ recipeId }: ChefGuideViewProps) {
   }
 
   async function handleCopyShareLink() {
-    const urlToCopy =
-      shareableUrl ||
-      (typeof window !== "undefined" ? window.location.href : "");
+    const sharePath = buildRecipePagePath(
+      recipe?.id || recipeId,
+      activeShareToken
+    );
+    const origin =
+      shareOrigin ||
+      (typeof window !== "undefined" ? window.location.origin : "");
+    const urlToCopy = origin ? `${origin}${sharePath}` : sharePath;
     if (!urlToCopy) {
       return;
     }
@@ -189,7 +198,10 @@ export function ChefGuideView({ recipeId }: ChefGuideViewProps) {
     );
   }
 
-  const resolvedShareUrl = shareableUrl || `/r/${encodeURIComponent(recipe.id)}`;
+  const sharePath = buildRecipePagePath(recipe.id, activeShareToken);
+  const resolvedShareUrl = shareOrigin
+    ? `${shareOrigin}${sharePath}`
+    : sharePath;
   const whatsappUrl = buildWhatsAppShareUrl(recipe.title_si, resolvedShareUrl);
   const hasAppliedChanges = appliedChanges.length > 0;
   const isPlayingIngredients =

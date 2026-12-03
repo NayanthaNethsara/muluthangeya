@@ -11,10 +11,18 @@ export async function fetchRecentRecipes(
   );
 }
 
-export async function fetchRecipe(recipeId: string): Promise<RecipeResponse> {
+export async function fetchRecipe(
+  recipeId: string,
+  shareToken: string
+): Promise<RecipeResponse> {
   return requestJson<RecipeResponse>(
     `/recipes/${encodeURIComponent(recipeId)}`,
-    { cache: "no-store" }
+    {
+      cache: "no-store",
+      headers: {
+        "X-Share-Token": shareToken,
+      },
+    }
   );
 }
 

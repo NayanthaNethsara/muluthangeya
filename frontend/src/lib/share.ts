@@ -1,3 +1,15 @@
+export function buildRecipePagePath(
+  recipeId: string,
+  shareToken?: string | null
+): string {
+  const basePath = `/r/${encodeURIComponent(recipeId)}`;
+  const cleanedToken = shareToken?.trim();
+  if (!cleanedToken) {
+    return basePath;
+  }
+  return `${basePath}?token=${encodeURIComponent(cleanedToken)}`;
+}
+
 export function buildWhatsAppShareUrl(
   titleSi: string,
   recipeUrl: string

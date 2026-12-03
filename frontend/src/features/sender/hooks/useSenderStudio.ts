@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { UnauthorizedError } from "@/lib/http-client";
+import { buildRecipePagePath } from "@/lib/share";
 import {
   extractYouTubeVideoId,
   fetchYouTubeVideoMetadata,
@@ -81,18 +82,31 @@ export function useSenderStudio({
   }, [onUnauthorized]);
 
   useEffect(() => {
-    if (authenticatedUser) {
-      void loadRecentRecipes();
+    if (!authenticatedUser) {
+      return;
     }
-  }, [authenticatedUser, loadRecentRecipes]);
+    let isCancelled = false;
+
+    fetchRecentRecipes(12)
+      .then((items) => {
+        if (!isCancelled) {
+          setRecentRecipes(items);
+        }
+      })
+      .catch((error) => {
+        if (!isCancelled && error instanceof UnauthorizedError) {
+          onUnauthorized();
+        }
+      });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [authenticatedUser, onUnauthorized]);
 
   useEffect(() => {
     const trimmed = youtubeUrl.trim();
-    setPreviewEmbedInCard(false);
-
     if (!trimmed) {
-      setVerificationStatus("idle");
-      setVerifiedVideo(null);
       return;
     }
 
@@ -106,8 +120,6 @@ export function useSenderStudio({
     }
 
     let isCancelled = false;
-    setVerificationStatus("verifying");
-
     fetchYouTubeVideoMetadata(videoId, trimmed).then((metadata) => {
       if (isCancelled) {
         return;
@@ -122,10 +134,10 @@ export function useSenderStudio({
   }, [youtubeUrl]);
 
   const navigateToCompletedRecipe = useCallback(
-    async (recipeId: string) => {
+    async (recipeId: string, shareToken?: string | null) => {
       persistSessionHomeownerNote(recipeId, homeownerNoteRef.current);
       await loadRecentRecipes();
-      router.push(`/r/${encodeURIComponent(recipeId)}`);
+      router.push(buildRecipePagePath(recipeId, shareToken));
     },
     [loadRecentRecipes, router]
   );
@@ -145,7 +157,10 @@ export function useSenderStudio({
         const updatedJob = await fetchJobStatus(job.id);
         setJob(updatedJob);
         if (updatedJob.status === "COMPLETED" && updatedJob.recipe_id) {
-          await navigateToCompletedRecipe(updatedJob.recipe_id);
+          await navigateToCompletedRecipe(
+            updatedJob.recipe_id,
+            updatedJob.share_token
+          );
         }
       } catch (error) {
         if (error instanceof UnauthorizedError) {
@@ -180,23 +195,37 @@ export function useSenderStudio({
         ? job.error_message || GENERATION_STAGE_MESSAGES.FAILED
         : undefined;
 
-  function handleUrlChange(value: string) {
-    setYoutubeUrl(value);
-    if (validationError) {
-      setValidationError(null);
-    }
+  function applyUrlInput(nextUrl: string) {
+    setYoutubeUrl(nextUrl);
+    setPreviewEmbedInCard(false);
+    setValidationError(null);
     if (job?.status === "FAILED") {
       setJob(null);
     }
+
+    const trimmed = nextUrl.trim();
+    if (!trimmed) {
+      setVerificationStatus("idle");
+      setVerifiedVideo(null);
+      return;
+    }
+
+    if (extractYouTubeVideoId(trimmed)) {
+      setVerificationStatus("verifying");
+    } else {
+      setVerifiedVideo(null);
+    }
+  }
+
+  function handleUrlChange(value: string) {
+    applyUrlInput(value);
   }
 
   function handleSelectSample(sampleUrl: string) {
     if (isSubmitting || isProcessing) {
       return;
     }
-    setValidationError(null);
-    setJob(null);
-    setYoutubeUrl(sampleUrl);
+    applyUrlInput(sampleUrl);
   }
 
   async function handlePasteFromClipboard() {
@@ -206,9 +235,7 @@ export function useSenderStudio({
     try {
       const text = await navigator.clipboard.readText();
       if (text) {
-        setValidationError(null);
-        setJob(null);
-        setYoutubeUrl(text.trim());
+        applyUrlInput(text.trim());
       }
     } catch {
       inputRef.current?.focus();
@@ -241,7 +268,10 @@ export function useSenderStudio({
       );
       setJob(createdJob);
       if (createdJob.status === "COMPLETED" && createdJob.recipe_id) {
-        await navigateToCompletedRecipe(createdJob.recipe_id);
+        await navigateToCompletedRecipe(
+          createdJob.recipe_id,
+          createdJob.share_token
+        );
       }
     } catch (error) {
       if (error instanceof UnauthorizedError) {

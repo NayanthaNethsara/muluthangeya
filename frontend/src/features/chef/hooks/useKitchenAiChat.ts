@@ -84,6 +84,7 @@ function resolveSupportedAudioMimeType(): string {
 
 interface UseKitchenAiChatOptions {
   recipeId: string;
+  shareToken: string;
   currentStep: number;
   currentServings: number;
   onScaleServings: (
@@ -101,6 +102,7 @@ interface UseKitchenAiChatOptions {
 
 export function useKitchenAiChat({
   recipeId,
+  shareToken,
   currentStep,
   currentServings,
   onScaleServings,
@@ -121,12 +123,6 @@ export function useKitchenAiChat({
   const [isRecording, setIsRecording] = useState(false);
   const [isThinking, setIsThinking] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  useEffect(() => {
-    setMessages([createWelcomeMessage(recipeId)]);
-    setErrorMessage(null);
-    setInputValue("");
-  }, [recipeId]);
 
   useEffect(() => {
     return () => {
@@ -164,6 +160,7 @@ export function useKitchenAiChat({
       try {
         const reply = await askKitchenAssistant({
           recipeId,
+          shareToken,
           currentStep,
           currentServings,
           questionText: cleanedText,
@@ -236,6 +233,7 @@ export function useKitchenAiChat({
       onScaleServings,
       onUpdateRecipe,
       recipeId,
+      shareToken,
     ]
   );
 

@@ -40,6 +40,7 @@ export interface JobResponse {
   youtube_url: string;
   status: JobStatus;
   recipe_id: string | null;
+  share_token?: string | null;
   error_message: string | null;
   created_at: string;
   updated_at: string;
@@ -69,6 +70,7 @@ export interface LocalizedStep {
 
 export interface RecipeResponse {
   id: string;
+  share_token: string;
   youtube_url: string;
   youtube_video_id: string;
   title_en: string;

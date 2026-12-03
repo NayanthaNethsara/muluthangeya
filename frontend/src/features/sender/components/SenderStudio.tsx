@@ -5,6 +5,7 @@ import { AlertCircle, ArrowRight, ClipboardPaste, Link2, X } from "lucide-react"
 import { LoginForm } from "@/features/auth/components/LoginForm";
 import { useAuthSession } from "@/features/auth/hooks/useAuthSession";
 import { useSenderStudio } from "@/features/sender/hooks/useSenderStudio";
+import { buildRecipePagePath } from "@/lib/share";
 import { SAMPLE_RECIPE_VIDEOS } from "@/lib/youtube";
 import { AgentStatusOrb } from "./AgentStatusOrb";
 import { VideoVerificationCard } from "./VideoVerificationCard";
@@ -232,7 +233,7 @@ export function SenderStudio() {
                   className="inline-flex shrink-0 items-center rounded-full bg-surface text-xs text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
                 >
                   <Link
-                    href={`/r/${encodeURIComponent(recipe.id)}`}
+                    href={buildRecipePagePath(recipe.id, recipe.share_token)}
                     className="inline-flex items-center gap-1.5 py-1 pr-1.5 pl-3"
                   >
                     <span className="max-w-[160px] truncate">

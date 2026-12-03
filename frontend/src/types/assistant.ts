@@ -22,6 +22,7 @@ export interface AskResponse {
 
 export interface AskKitchenAssistantParams {
   recipeId: string;
+  shareToken: string;
   currentStep: number;
   currentServings: number;
   questionText?: string;

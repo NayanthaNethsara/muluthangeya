@@ -6,6 +6,7 @@ export async function askKitchenAssistant(
 ): Promise<AskResponse> {
   const formData = new FormData();
   formData.append("recipe_id", params.recipeId);
+  formData.append("share_token", params.shareToken);
   formData.append("current_step", String(params.currentStep));
   formData.append("current_servings", String(params.currentServings));
 
@@ -19,6 +20,9 @@ export async function askKitchenAssistant(
 
   return requestJson<AskResponse>("/ask", {
     method: "POST",
+    headers: {
+      "X-Share-Token": params.shareToken,
+    },
     body: formData,
   });
 }

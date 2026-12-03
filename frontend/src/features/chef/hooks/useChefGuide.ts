@@ -16,7 +16,7 @@ function readSessionHomeownerNote(recipeId: string): string | null {
   }
 }
 
-export function useChefGuide(recipeId: string) {
+export function useChefGuide(recipeId: string, shareToken: string) {
   const [recipe, setRecipe] = useState<RecipeResponse | null>(null);
   const [channelName, setChannelName] = useState<string>("YouTube Channel");
   const [homeownerNote, setHomeownerNote] = useState<string | null>(null);
@@ -39,11 +39,12 @@ export function useChefGuide(recipeId: string) {
   const [showEnglishRef, setShowEnglishRef] = useState(false);
   const [isAiChatOpen, setIsAiChatOpen] = useState(false);
 
-  const [isLoading, setIsLoading] = useState(true);
+  const hasShareToken = shareToken.trim().length > 0;
+  const [isLoading, setIsLoading] = useState(hasShareToken);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!recipeId) {
+    if (!recipeId || !hasShareToken) {
       return;
     }
     let isCancelled = false;
@@ -52,7 +53,7 @@ export function useChefGuide(recipeId: string) {
       setIsLoading(true);
       setErrorMessage(null);
       try {
-        const loaded = await fetchRecipe(recipeId);
+        const loaded = await fetchRecipe(recipeId, shareToken);
         if (isCancelled) {
           return;
         }
@@ -100,7 +101,7 @@ export function useChefGuide(recipeId: string) {
     return () => {
       isCancelled = true;
     };
-  }, [recipeId]);
+  }, [hasShareToken, recipeId, shareToken]);
 
   const handleActivatePlayer = useCallback((playerId: string) => {
     setActivePlayerId(playerId);
@@ -288,8 +289,10 @@ export function useChefGuide(recipeId: string) {
     largeSinhalaText,
     showEnglishRef,
     isAiChatOpen,
-    isLoading,
-    errorMessage,
+    isLoading: hasShareToken && isLoading,
+    errorMessage: hasShareToken
+      ? errorMessage
+      : "මෙම වට්ටෝරු සබැඳිය අවලංගුයි හෝ ආරක්ෂක කේතය නොමැත. නිවැරදි සබැඳිය නැවත ලබාගන්න.",
     activeStepObj,
     currentStepForAsk,
     activeAudioUrl,
