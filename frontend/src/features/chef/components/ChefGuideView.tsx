@@ -267,11 +267,13 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
 
       <main className="animate-fade-slide-up mx-auto max-w-7xl px-4 pt-2 sm:px-6 sm:pt-4">
         <div className="mb-4 space-y-1.5 sm:mb-5">
-          <h1 className="font-sinhala text-xl font-bold leading-snug text-foreground sm:text-2xl">
-            {recipe.title_si}
+          <h1 className="text-xl font-bold leading-snug text-foreground sm:text-2xl">
+            {recipe.title_en || recipe.title_si}
           </h1>
-          <p className="text-xs text-muted-foreground">
-            {recipe.title_en} · {recipe.cooking_method}
+          <p className="font-sinhala text-xs text-muted-foreground">
+            {[recipe.title_en ? recipe.title_si : null, recipe.cooking_method]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
           {recipe.summary_si && (
             <p className="font-sinhala max-w-4xl pt-0.5 text-sm leading-relaxed text-muted-foreground">
