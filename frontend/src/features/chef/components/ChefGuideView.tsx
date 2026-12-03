@@ -223,22 +223,27 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
   return (
     <div lang="si" className="min-h-dvh bg-background pb-24 text-foreground">
       <header className="sticky top-0 z-30 bg-background/90 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:px-6">
-          <div className="flex items-center gap-2.5">
+        <div className="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-3 px-4 py-2 sm:px-6">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/"
+              aria-label="Muluthangeya"
+              className="inline-flex items-center"
+            >
+              <MuluthangeyaLogo className="h-11 w-auto sm:h-12" />
+            </Link>
+
+            <span
+              aria-hidden="true"
+              className="hidden h-5 w-px bg-border-strong sm:block"
+            />
+
             <Link
               href="/"
               className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-surface-elevated px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">New Video</span>
-            </Link>
-
-            <Link
-              href="/"
-              aria-label="Muluthangeya"
-              className="inline-flex items-center"
-            >
-              <MuluthangeyaLogo className="h-7 w-auto sm:h-8" />
             </Link>
           </div>
 
@@ -434,17 +439,19 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
             </section>
           </div>
 
-          <div className="space-y-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <div
-                role="group"
-                aria-label="AI quick chat actions"
-                className="no-scrollbar flex items-center gap-1.5 overflow-x-auto py-0.5"
-              >
-                <span className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-surface-subtle px-2.5 text-[11px] font-semibold text-muted-foreground">
-                  <Sparkles className="h-3 w-3 text-success" />
-                  <span className="font-sinhala">AI · ඉක්මන්</span>
+          <div className="space-y-4">
+            <section
+              aria-label="Ask AI quick adjustments"
+              className="rounded-2xl bg-surface p-3"
+            >
+              <div className="flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-success" />
+                <span className="font-sinhala text-xs font-semibold text-foreground">
+                  Ask AI · ඉක්මන් වෙනස්කම්
                 </span>
+              </div>
+
+              <div className="mt-2 flex flex-wrap gap-1.5">
                 <button
                   type="button"
                   title="Ask AI to make this recipe mild"
@@ -453,7 +460,7 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
                       "මිරිස් සහ සැර අඩු කරන්න (Make it mild)"
                     )
                   }
-                  className="font-sinhala inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-surface-card px-2.5 text-xs font-medium text-foreground ring-1 ring-border-strong transition-all hover:bg-surface-hover active:scale-95"
+                  className="font-sinhala inline-flex h-8 cursor-pointer items-center gap-1 rounded-full bg-surface-card px-3 text-xs font-medium text-foreground ring-1 ring-border-strong transition-all hover:bg-surface-hover active:scale-95"
                 >
                   <Sparkles className="h-3 w-3 shrink-0 text-success" />
                   <span>මිරිස් අඩු · Mild</span>
@@ -466,7 +473,7 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
                       "අමුද්‍රව්‍ය ප්‍රමාණය දෙගුණ කරන්න (Double recipe portions)"
                     )
                   }
-                  className="font-sinhala inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-surface-card px-2.5 text-xs font-medium text-foreground ring-1 ring-border-strong transition-all hover:bg-surface-hover active:scale-95"
+                  className="font-sinhala inline-flex h-8 cursor-pointer items-center gap-1 rounded-full bg-surface-card px-3 text-xs font-medium text-foreground ring-1 ring-border-strong transition-all hover:bg-surface-hover active:scale-95"
                 >
                   <Sparkles className="h-3 w-3 shrink-0 text-success" />
                   <span>ප්‍රමාණය ×2</span>
@@ -477,7 +484,7 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
                   onClick={() =>
                     handleQuickAdjust("පියවර සරල කරන්න (Simplify steps)")
                   }
-                  className="font-sinhala inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-surface-card px-2.5 text-xs font-medium text-foreground ring-1 ring-border-strong transition-all hover:bg-surface-hover active:scale-95"
+                  className="font-sinhala inline-flex h-8 cursor-pointer items-center gap-1 rounded-full bg-surface-card px-3 text-xs font-medium text-foreground ring-1 ring-border-strong transition-all hover:bg-surface-hover active:scale-95"
                 >
                   <Sparkles className="h-3 w-3 shrink-0 text-success" />
                   <span>සරල · Short</span>
@@ -490,48 +497,50 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
                       "මෙහි අමුද්‍රව්‍ය වෙනුවට ගත හැකි ලංකාවේ ආදේශක මොනවාද?"
                     )
                   }
-                  className="font-sinhala inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-surface-card px-2.5 text-xs font-medium text-foreground ring-1 ring-border-strong transition-all hover:bg-surface-hover active:scale-95"
+                  className="font-sinhala inline-flex h-8 cursor-pointer items-center gap-1 rounded-full bg-surface-card px-3 text-xs font-medium text-foreground ring-1 ring-border-strong transition-all hover:bg-surface-hover active:scale-95"
                 >
                   <Sparkles className="h-3 w-3 shrink-0 text-success" />
                   <span>ආදේශක? · Swaps</span>
                 </button>
               </div>
-
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  aria-pressed={largeSinhalaText}
-                  onClick={() => setLargeSinhalaText((value) => !value)}
-                  title="Toggle larger Sinhala font"
-                  className={`font-sinhala h-8 cursor-pointer rounded-xl px-2.5 text-xs font-semibold transition-colors ${
-                    largeSinhalaText
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-surface-elevated text-foreground hover:bg-surface-hover"
-                  }`}
-                >
-                  අ+
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={showEnglishRef}
-                  onClick={() => setShowEnglishRef((value) => !value)}
-                  title="Toggle English translation"
-                  className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl px-2.5 text-xs font-medium transition-colors ${
-                    showEnglishRef
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-surface-elevated text-foreground hover:bg-surface-hover"
-                  }`}
-                >
-                  <Languages className="h-3.5 w-3.5" />
-                  <span>EN</span>
-                </button>
-              </div>
-            </div>
+            </section>
 
             <section aria-label="Sinhala Transcription">
-              <h2 className="font-sinhala mb-2 text-xs font-bold uppercase tracking-wide text-muted-foreground">
-                වීඩියෝවේ සිංහල පියවර · Steps ({displayedSteps.length})
-              </h2>
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <h2 className="font-sinhala text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                  වීඩියෝවේ සිංහල පියවර · Steps ({displayedSteps.length})
+                </h2>
+
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    aria-pressed={largeSinhalaText}
+                    onClick={() => setLargeSinhalaText((value) => !value)}
+                    title="Toggle larger Sinhala font"
+                    className={`font-sinhala h-7 cursor-pointer rounded-lg px-2 text-xs font-semibold transition-colors ${
+                      largeSinhalaText
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-surface-elevated text-foreground hover:bg-surface-hover"
+                    }`}
+                  >
+                    අ+
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={showEnglishRef}
+                    onClick={() => setShowEnglishRef((value) => !value)}
+                    title="Toggle English translation"
+                    className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors ${
+                      showEnglishRef
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-surface-elevated text-foreground hover:bg-surface-hover"
+                    }`}
+                  >
+                    <Languages className="h-3.5 w-3.5" />
+                    <span>EN</span>
+                  </button>
+                </div>
+              </div>
 
               <ol className="space-y-1.5">
                 {displayedSteps.map((step, index) => {

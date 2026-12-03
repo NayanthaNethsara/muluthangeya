@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { AlertCircle, ArrowRight, ClipboardPaste, Link2, X } from "lucide-react";
+import { AlertCircle, ArrowRight, ClipboardPaste, Link2, Trash2, X } from "lucide-react";
 import { MuluthangeyaLogo } from "@/components/brand/MuluthangeyaLogo";
+import { YouTubeThumbnail } from "@/components/media/YouTubeThumbnail";
 import { LoginForm } from "@/features/auth/components/LoginForm";
 import { useAuthSession } from "@/features/auth/hooks/useAuthSession";
 import { useSenderStudio } from "@/features/sender/hooks/useSenderStudio";
@@ -75,10 +76,10 @@ export function SenderStudio() {
       : null);
 
   return (
-    <div className="flex min-h-dvh flex-col justify-between bg-background text-foreground">
-      <header className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4 pt-5 pb-2 sm:px-6">
+    <div className="flex min-h-dvh flex-col bg-background text-foreground">
+      <header className="mx-auto flex w-full max-w-4xl items-center justify-between gap-3 px-4 pt-6 pb-3 sm:px-6">
         <div className="flex items-center">
-          <MuluthangeyaLogo className="h-9 w-auto sm:h-10" />
+          <MuluthangeyaLogo className="h-14 w-auto sm:h-16" />
         </div>
 
         <div className="flex items-center gap-3">
@@ -99,7 +100,7 @@ export function SenderStudio() {
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center px-4 py-5 sm:px-6 sm:py-8">
+      <main className="mx-auto w-full max-w-4xl flex-1 px-4 pt-6 pb-14 sm:px-6 sm:pt-10">
         <div className="mb-5">
           <h1 className="text-2xl font-bold leading-snug tracking-tight text-foreground sm:text-3xl">
             Share YouTube recipes in Sinhala
@@ -213,45 +214,86 @@ export function SenderStudio() {
             />
           )}
         </form>
-      </main>
 
-      <footer className="mx-auto w-full max-w-3xl px-4 pt-2 pb-5 sm:px-6">
         {recentRecipes.length > 0 && (
-          <div className="no-scrollbar flex items-center gap-2 overflow-x-auto">
-            <span className="shrink-0 text-xs text-subtle-foreground">
-              Recent:
-            </span>
-            {recentRecipes.map((recipe) => {
-              const isDeletingThis = deletingRecipeId === recipe.id;
-              return (
-                <div
-                  key={recipe.id}
-                  className="inline-flex shrink-0 items-center rounded-full bg-surface text-xs text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
-                >
-                  <Link
-                    href={buildRecipePagePath(recipe.id, recipe.share_token)}
-                    className="inline-flex items-center gap-1.5 py-1 pr-1.5 pl-3"
+          <section aria-label="Recent Recipes" className="mt-10">
+            <div className="mb-3 flex items-center gap-2">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                Recent Recipes
+              </h2>
+              <span className="rounded-full bg-surface-elevated px-2 py-0.5 text-[11px] font-semibold text-foreground">
+                {recentRecipes.length}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {recentRecipes.map((recipe) => {
+                const isDeletingThis = deletingRecipeId === recipe.id;
+                const displayTitle = recipe.title_en || recipe.title_si;
+                const metaLine = [
+                  recipe.channel_name,
+                  `${recipe.steps.length} steps`,
+                  `${recipe.current_servings ?? recipe.base_servings} servings`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
+
+                return (
+                  <div
+                    key={recipe.id}
+                    className="group relative flex items-center gap-3 rounded-2xl bg-surface p-2.5 transition-colors hover:bg-surface-strong"
                   >
-                    <span className="max-w-[160px] truncate">
-                      {recipe.title_en || recipe.title_si}
-                    </span>
-                    <ArrowRight className="h-3 w-3 opacity-60" />
-                  </Link>
-                  <button
-                    type="button"
-                    disabled={isDeletingThis}
-                    onClick={() => void handleDeleteRecipe(recipe.id)}
-                    aria-label={`Delete ${recipe.title_en || recipe.title_si}`}
-                    className="mr-1.5 inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full text-subtle-foreground transition-colors hover:bg-destructive-subtle hover:text-destructive disabled:opacity-50"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+                    <Link
+                      href={buildRecipePagePath(recipe.id, recipe.share_token)}
+                      className="flex min-w-0 flex-1 items-center gap-3"
+                    >
+                      <div className="relative h-20 w-32 shrink-0 overflow-hidden rounded-xl bg-surface-strong">
+                        <YouTubeThumbnail
+                          videoId={recipe.youtube_video_id}
+                          alt={displayTitle}
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-foreground">
+                          {displayTitle}
+                        </p>
+                        {recipe.title_en && (
+                          <p className="font-sinhala mt-0.5 truncate text-xs text-muted-foreground">
+                            {recipe.title_si}
+                          </p>
+                        )}
+                        <p className="mt-1.5 truncate text-[11px] text-subtle-foreground">
+                          {metaLine}
+                        </p>
+                      </div>
+                    </Link>
+
+                    <div className="flex shrink-0 flex-col items-center gap-1.5 pr-1">
+                      <Link
+                        href={buildRecipePagePath(recipe.id, recipe.share_token)}
+                        aria-label={`Open ${displayTitle}`}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-colors group-hover:text-foreground"
+                      >
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </Link>
+                      <button
+                        type="button"
+                        disabled={isDeletingThis}
+                        onClick={() => void handleDeleteRecipe(recipe.id)}
+                        aria-label={`Delete ${displayTitle}`}
+                        title="Delete recipe"
+                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-subtle-foreground transition-colors hover:bg-destructive-subtle hover:text-destructive disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
         )}
-      </footer>
+      </main>
     </div>
   );
 }
