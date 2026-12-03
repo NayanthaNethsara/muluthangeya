@@ -204,7 +204,7 @@ class RecipePipeline:
 
         async def _invoke_extract():
             return await active_client.aio.models.generate_content(
-                model=self._settings.gemini_text_model,
+                model=self._settings.gemini_extract_model,
                 contents=types.Content(
                     parts=[
                         types.Part(file_data=types.FileData(file_uri=youtube_url)),

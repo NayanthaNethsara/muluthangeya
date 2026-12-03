@@ -177,6 +177,7 @@ async def test_process_recipe_job_pipeline(tmp_path, monkeypatch):
         homeowner_note="4 guests, mild chili",
     )
     tts_calls: list[str] = []
+    text_models_used: dict[str, str] = {}
 
     async def fake_generate_content(**kwargs):
         model = kwargs["model"]
@@ -186,6 +187,7 @@ async def test_process_recipe_job_pipeline(tmp_path, monkeypatch):
 
         contents = kwargs["contents"]
         if isinstance(contents, str):
+            text_models_used["localize"] = model
             payload = {
                 "title_si": "ක්‍රීම් සුදුළූණු කුකුල් මස්",
                 "summary_si": "මද ගින්නේ පිසගන්නා රසවත් සුදුළූණු කුකුල් මස් වට්ටෝරුවකි.",
@@ -270,6 +272,7 @@ async def test_process_recipe_job_pipeline(tmp_path, monkeypatch):
                 },
             ],
         }
+        text_models_used["extract"] = model
         return SimpleNamespace(text=json.dumps(extracted_payload, ensure_ascii=False))
 
     client = _MockGenAIClient(fake_generate_content)
@@ -301,6 +304,12 @@ async def test_process_recipe_job_pipeline(tmp_path, monkeypatch):
     assert recipe.steps[0].stage_label_si == "මස් බැදීම"
     assert recipe.steps[0].written_en == "Sear chicken until golden."
     assert len(tts_calls) == 3
+    assert text_models_used == {
+        "extract": settings.gemini_extract_model,
+        "localize": settings.gemini_text_model,
+    }
+    assert settings.gemini_extract_model == "gemini-3.5-flash-lite"
+    assert settings.gemini_text_model == "gemini-3.8-flash"
     assert (audio_dir / "recipes" / recipe_id / "ingredients.mp3").exists()
     assert (audio_dir / "recipes" / recipe_id / "step-1.mp3").exists()
     assert (audio_dir / "recipes" / recipe_id / "step-2.mp3").exists()
@@ -1130,6 +1139,8 @@ async def test_gemini_tts_uses_speech_metadata_without_prompt_bleed(tmp_path, mo
         assert forbidden_word not in part.text
     assert part.speech_metadata is not None
     assert part.speech_metadata.style == "calm, warm, clear"
+    assert captured["config"].seed == 42
+    assert captured["config"].temperature == 0.0
 
 
 @pytest.mark.asyncio

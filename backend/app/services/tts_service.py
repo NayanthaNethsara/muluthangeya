@@ -19,6 +19,8 @@ RETRY_AFTER_PATTERN = re.compile(
     re.IGNORECASE,
 )
 GEMINI_TTS_STYLE = "calm, warm, clear"
+GEMINI_TTS_SEED = 42
+GEMINI_TTS_TEMPERATURE = 0.0
 
 
 def prepare_tts_script(text: str) -> str:
@@ -147,6 +149,8 @@ class SpeechService:
                 ),
                 config=types.GenerateContentConfig(
                     response_modalities=["AUDIO"],
+                    seed=GEMINI_TTS_SEED,
+                    temperature=GEMINI_TTS_TEMPERATURE,
                     speech_config=types.SpeechConfig(
                         voice_config=types.VoiceConfig(
                             prebuilt_voice_config=types.PrebuiltVoiceConfig(

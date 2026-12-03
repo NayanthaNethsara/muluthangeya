@@ -17,6 +17,7 @@ class Settings:
     s3_bucket_name: str
     aws_region: str
     s3_public_base_url: str
+    gemini_extract_model: str
     gemini_text_model: str
     gemini_tts_model: str
     gemini_tts_voice: str
@@ -67,7 +68,10 @@ def load_settings(
         s3_bucket_name=os.getenv("S3_BUCKET_NAME", "").strip(),
         aws_region=os.getenv("AWS_REGION", "ap-south-1").strip(),
         s3_public_base_url=os.getenv("S3_PUBLIC_BASE_URL", "").strip().rstrip("/"),
-        gemini_text_model=os.getenv("GEMINI_TEXT_MODEL", "gemini-3.5-flash"),
+        gemini_extract_model=os.getenv(
+            "GEMINI_EXTRACT_MODEL", "gemini-3.5-flash-lite"
+        ).strip(),
+        gemini_text_model=os.getenv("GEMINI_TEXT_MODEL", "gemini-3.8-flash").strip(),
         gemini_tts_model=os.getenv("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts"),
         gemini_tts_voice=os.getenv("GEMINI_TTS_VOICE", "Aoede"),
         tts_provider=tts_provider,
