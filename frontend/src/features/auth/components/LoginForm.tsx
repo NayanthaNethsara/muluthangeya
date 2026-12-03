@@ -46,7 +46,7 @@ export function LoginForm({ onLoginSuccess }: LoginFormProps) {
     <div className="flex min-h-dvh flex-col justify-between bg-background text-foreground">
       <header className="mx-auto flex w-full max-w-3xl items-center justify-between px-4 pt-5 pb-2 sm:px-6">
         <div className="flex items-center">
-          <MuluthangeyaLogo className="h-10 w-auto sm:h-11" />
+          <MuluthangeyaLogo className="h-14 w-auto sm:h-16" />
         </div>
       </header>
 

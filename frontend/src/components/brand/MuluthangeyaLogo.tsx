@@ -5,7 +5,7 @@ interface MuluthangeyaLogoProps {
 }
 
 export function MuluthangeyaLogo({
-  className = "h-10 w-auto",
+  className = "h-14 w-auto",
 }: MuluthangeyaLogoProps) {
   return (
     <Image

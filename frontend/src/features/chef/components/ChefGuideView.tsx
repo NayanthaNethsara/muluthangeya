@@ -222,7 +222,7 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
   return (
     <div lang="si" className="min-h-dvh bg-background pb-24 text-foreground">
       <header className="sticky top-0 z-30 bg-background/90 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-4 sm:px-6">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:px-6">
           <div className="flex items-center gap-2.5">
             <Link
               href="/"
@@ -237,7 +237,7 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
               aria-label="Muluthangeya"
               className="inline-flex items-center"
             >
-              <MuluthangeyaLogo className="h-8 w-auto sm:h-9" />
+              <MuluthangeyaLogo className="h-11 w-auto sm:h-12" />
             </Link>
           </div>
 
@@ -326,7 +326,7 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
         </div>
 
         <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] lg:gap-7 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] xl:gap-8">
-          <div className="space-y-3.5 lg:sticky lg:top-16">
+          <div className="space-y-3.5 lg:sticky lg:top-20">
             <section aria-label="Original YouTube Video">
               <YouTubePlayer
                 videoId={recipe.youtube_video_id}
