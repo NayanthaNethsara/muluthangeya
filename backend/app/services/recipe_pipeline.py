@@ -1,14 +1,21 @@
 import asyncio
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
+import httpx
 from google.genai import types
 from pydantic import BaseModel
 
 from app.core.config import Settings, create_genai_client
-from app.kb import build_extraction_prompt, build_localization_prompt, load_culinary_rules
+from app.kb import (
+    build_extraction_prompt,
+    build_localization_prompt,
+    build_sinhala_repair_prompt,
+    load_culinary_rules,
+)
 from app.repositories import JobRepository, RecipeRepository
 from app.schemas import (
     IngredientCategory,
@@ -22,6 +29,7 @@ from app.schemas import (
 from app.services.tts_service import SpeechService, call_with_retry
 
 logger = logging.getLogger(__name__)
+FOREIGN_INDIC_PATTERN = re.compile(r"[\u0900-\u0D7F]")
 
 
 class ExtractedIngredient(BaseModel):
@@ -34,6 +42,7 @@ class ExtractedIngredient(BaseModel):
 
 class ExtractedStep(BaseModel):
     step_number: int
+    stage_label_en: str = ""
     instruction_en: str
     timestamp_seconds: int
 
@@ -48,13 +57,16 @@ class ExtractedRecipe(BaseModel):
 
 class LocalizedStepPayload(BaseModel):
     step_number: int
+    stage_label_si: str = ""
     written_si: str
     spoken_script_si: str
+    written_en: str = ""
     timestamp_seconds: int
 
 
 class LocalizedRecipePayload(BaseModel):
     title_si: str
+    summary_si: str = ""
     ingredients_spoken_script_si: str
     ingredients: list[LocalizedIngredient]
     steps: list[LocalizedStepPayload]
@@ -62,6 +74,25 @@ class LocalizedRecipePayload(BaseModel):
 
 def sanitize_sinhala_text(text: str) -> str:
     return text.replace("\u09b2", "\u0dbd")
+
+
+def contains_foreign_indic_script(text: str) -> bool:
+    return bool(FOREIGN_INDIC_PATTERN.search(text or ""))
+
+
+def _payload_has_foreign_indic(payload: LocalizedRecipePayload) -> bool:
+    candidates = [
+        payload.title_si,
+        payload.summary_si,
+        payload.ingredients_spoken_script_si,
+        *[item.name_si for item in payload.ingredients],
+        *[item.display_quantity_si for item in payload.ingredients],
+        *[item.substitution_note_si or "" for item in payload.ingredients],
+        *[step.stage_label_si for step in payload.steps],
+        *[step.written_si for step in payload.steps],
+        *[step.spoken_script_si for step in payload.steps],
+    ]
+    return any(contains_foreign_indic_script(value) for value in candidates)
 
 
 def _sanitize_localized_payload(
@@ -84,6 +115,7 @@ def _sanitize_localized_payload(
     sanitized_steps = [
         step.model_copy(
             update={
+                "stage_label_si": sanitize_sinhala_text(step.stage_label_si),
                 "written_si": sanitize_sinhala_text(step.written_si),
                 "spoken_script_si": sanitize_sinhala_text(step.spoken_script_si),
             }
@@ -93,6 +125,7 @@ def _sanitize_localized_payload(
     return payload.model_copy(
         update={
             "title_si": sanitize_sinhala_text(payload.title_si),
+            "summary_si": sanitize_sinhala_text(payload.summary_si),
             "ingredients_spoken_script_si": sanitize_sinhala_text(
                 payload.ingredients_spoken_script_si
             ),
@@ -100,6 +133,22 @@ def _sanitize_localized_payload(
             "steps": sanitized_steps,
         }
     )
+
+
+async def _fetch_youtube_channel_name(video_id: str) -> str | None:
+    oembed_url = (
+        f"https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={video_id}&format=json"
+    )
+    try:
+        async with httpx.AsyncClient(timeout=2.5) as client:
+            response = await client.get(oembed_url)
+            if response.status_code == 200:
+                data = response.json()
+                author = str(data.get("author_name") or "").strip()
+                return author or None
+    except Exception:
+        return None
+    return None
 
 
 def _format_job_error(exc: Exception) -> str:
@@ -133,7 +182,11 @@ class RecipePipeline:
     def _get_client(self) -> Any:
         return self._genai_client or create_genai_client()
 
-    async def extract_recipe_from_video(self, youtube_url: str) -> ExtractedRecipe:
+    async def extract_recipe_from_video(
+        self,
+        youtube_url: str,
+        homeowner_note: str | None = None,
+    ) -> ExtractedRecipe:
         active_client = self._get_client()
 
         async def _invoke_extract():
@@ -142,12 +195,13 @@ class RecipePipeline:
                 contents=types.Content(
                     parts=[
                         types.Part(file_data=types.FileData(file_uri=youtube_url)),
-                        types.Part(text=build_extraction_prompt()),
+                        types.Part(text=build_extraction_prompt(homeowner_note)),
                     ]
                 ),
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
                     response_schema=ExtractedRecipe,
+                    temperature=0.2,
                 ),
             )
 
@@ -158,10 +212,11 @@ class RecipePipeline:
         self,
         extracted: ExtractedRecipe,
         culinary_rules: dict,
+        homeowner_note: str | None = None,
     ) -> LocalizedRecipePayload:
         active_client = self._get_client()
         prompt = (
-            f"{build_localization_prompt(culinary_rules)}\n\n"
+            f"{build_localization_prompt(culinary_rules, homeowner_note)}\n\n"
             f"Extracted recipe JSON:\n{extracted.model_dump_json()}"
         )
 
@@ -172,27 +227,72 @@ class RecipePipeline:
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
                     response_schema=LocalizedRecipePayload,
+                    temperature=0.3,
                 ),
             )
 
         response = await call_with_retry(_invoke_localize)
-        payload = LocalizedRecipePayload.model_validate_json(response.text)
-        return _sanitize_localized_payload(payload)
+        payload = _sanitize_localized_payload(
+            LocalizedRecipePayload.model_validate_json(response.text)
+        )
 
-    async def process_job(self, job_id: str, youtube_url: str) -> str | None:
+        if _payload_has_foreign_indic(payload):
+            logger.warning("Foreign Indic script detected in localized recipe; running repair pass.")
+
+            async def _invoke_repair():
+                return await active_client.aio.models.generate_content(
+                    model=self._settings.gemini_text_model,
+                    contents=build_sinhala_repair_prompt(payload.model_dump_json()),
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=LocalizedRecipePayload,
+                        temperature=0.1,
+                    ),
+                )
+
+            repaired_response = await call_with_retry(_invoke_repair)
+            payload = _sanitize_localized_payload(
+                LocalizedRecipePayload.model_validate_json(repaired_response.text)
+            )
+
+        return payload
+
+    async def process_job(
+        self,
+        job_id: str,
+        youtube_url: str,
+        homeowner_note: str | None = None,
+    ) -> str | None:
         try:
             video_id = extract_youtube_video_id(youtube_url)
+            cleaned_note = (homeowner_note or "").strip() or None
             self._job_repository.update_status(job_id, JobStatus.EXTRACTING_VIDEO)
-            extracted = await self.extract_recipe_from_video(youtube_url)
+
+            channel_name_task = (
+                _fetch_youtube_channel_name(video_id)
+                if self._genai_client is None
+                else asyncio.sleep(0, result=None)
+            )
+            extracted, channel_name = await asyncio.gather(
+                self.extract_recipe_from_video(youtube_url, homeowner_note=cleaned_note),
+                channel_name_task,
+            )
 
             self._job_repository.update_status(job_id, JobStatus.LOCALIZING_RECIPE)
             culinary_rules = load_culinary_rules()
-            localized = await self.localize_recipe_to_sinhala(extracted, culinary_rules)
+            localized = await self.localize_recipe_to_sinhala(
+                extracted,
+                culinary_rules,
+                homeowner_note=cleaned_note,
+            )
 
             self._job_repository.update_status(job_id, JobStatus.GENERATING_AUDIO)
             recipe_id = uuid4().hex[:12]
 
             ordered_steps = sorted(localized.steps, key=lambda step: step.step_number)
+            extracted_by_step = {
+                step.step_number: step.instruction_en for step in extracted.steps
+            }
             semaphore = asyncio.Semaphore(self._settings.tts_max_concurrency)
 
             async def _bounded_tts(script: str, key: str) -> str:
@@ -215,6 +315,7 @@ class RecipePipeline:
             audio_urls = await asyncio.gather(*audio_tasks)
             ingredients_audio_url = audio_urls[0]
             step_audio_urls = audio_urls[1:]
+            base_servings = max(1, extracted.base_servings)
 
             recipe = RecipeResponse(
                 id=recipe_id,
@@ -223,16 +324,26 @@ class RecipePipeline:
                 youtube_video_id=video_id,
                 title_en=extracted.title_en,
                 title_si=localized.title_si,
-                base_servings=max(1, extracted.base_servings),
+                base_servings=base_servings,
+                current_servings=base_servings,
                 cooking_method=extracted.cooking_method,
+                channel_name=channel_name,
+                summary_si=localized.summary_si.strip() or None,
+                homeowner_note=cleaned_note,
                 ingredients=localized.ingredients,
                 ingredients_spoken_script_si=localized.ingredients_spoken_script_si,
                 ingredients_audio_url=ingredients_audio_url,
                 steps=[
                     LocalizedStep(
                         step_number=step.step_number,
+                        stage_label_si=step.stage_label_si.strip() or None,
                         written_si=step.written_si,
                         spoken_script_si=step.spoken_script_si,
+                        written_en=(
+                            step.written_en.strip()
+                            or extracted_by_step.get(step.step_number)
+                            or None
+                        ),
                         timestamp_seconds=max(0, step.timestamp_seconds),
                         audio_url=step_audio_urls[index],
                     )

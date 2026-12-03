@@ -6,6 +6,22 @@ from pathlib import Path
 from typing import Any
 
 
+def _ensure_column(
+    connection: sqlite3.Connection,
+    table_name: str,
+    column_name: str,
+    column_definition: str,
+) -> None:
+    existing_columns = {
+        row["name"]
+        for row in connection.execute(f"PRAGMA table_info({table_name})").fetchall()
+    }
+    if column_name not in existing_columns:
+        connection.execute(
+            f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_definition}"
+        )
+
+
 class SQLiteDatabase:
     """Manages SQLite connections with WAL mode and initialized schema."""
 
@@ -35,12 +51,15 @@ class SQLiteDatabase:
                     youtube_url TEXT NOT NULL,
                     status TEXT NOT NULL,
                     recipe_id TEXT,
+                    homeowner_note TEXT,
                     error_message TEXT,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )
                 """
             )
+            _ensure_column(connection, "jobs", "homeowner_note", "TEXT")
+
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS recipes (
@@ -52,6 +71,9 @@ class SQLiteDatabase:
                     title_si TEXT NOT NULL,
                     base_servings INTEGER NOT NULL,
                     cooking_method TEXT NOT NULL,
+                    channel_name TEXT,
+                    summary_si TEXT,
+                    homeowner_note TEXT,
                     ingredients_json TEXT NOT NULL,
                     ingredients_spoken_script_si TEXT NOT NULL,
                     ingredients_audio_url TEXT NOT NULL,
@@ -60,14 +82,10 @@ class SQLiteDatabase:
                 )
                 """
             )
-            columns = {
-                row["name"]
-                for row in connection.execute("PRAGMA table_info(recipes)").fetchall()
-            }
-            if "share_token" not in columns:
-                connection.execute(
-                    "ALTER TABLE recipes ADD COLUMN share_token TEXT NOT NULL DEFAULT ''"
-                )
+            _ensure_column(connection, "recipes", "share_token", "TEXT NOT NULL DEFAULT ''")
+            _ensure_column(connection, "recipes", "channel_name", "TEXT")
+            _ensure_column(connection, "recipes", "summary_si", "TEXT")
+            _ensure_column(connection, "recipes", "homeowner_note", "TEXT")
 
             missing_token_rows = connection.execute(
                 "SELECT id FROM recipes WHERE share_token IS NULL OR share_token = ''"

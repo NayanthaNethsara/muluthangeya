@@ -15,20 +15,26 @@ class JobRepository:
     def __init__(self, database: SQLiteDatabase) -> None:
         self._database = database
 
-    def create(self, youtube_url: str) -> JobResponse:
+    def create(
+        self,
+        youtube_url: str,
+        homeowner_note: str | None = None,
+    ) -> JobResponse:
         job_id = uuid4().hex[:12]
         now = _utc_now_iso()
+        cleaned_note = (homeowner_note or "").strip() or None
         self._database.execute(
             """
-            INSERT INTO jobs (id, youtube_url, status, recipe_id, error_message, created_at, updated_at)
-            VALUES (?, ?, ?, NULL, NULL, ?, ?)
+            INSERT INTO jobs (id, youtube_url, status, recipe_id, homeowner_note, error_message, created_at, updated_at)
+            VALUES (?, ?, ?, NULL, ?, NULL, ?, ?)
             """,
-            (job_id, youtube_url, JobStatus.PENDING.value, now, now),
+            (job_id, youtube_url, JobStatus.PENDING.value, cleaned_note, now, now),
         )
         return JobResponse(
             id=job_id,
             youtube_url=youtube_url,
             status=JobStatus.PENDING,
+            homeowner_note=cleaned_note,
             created_at=now,
             updated_at=now,
         )
@@ -38,15 +44,17 @@ class JobRepository:
         youtube_url: str,
         recipe_id: str,
         share_token: str | None = None,
+        homeowner_note: str | None = None,
     ) -> JobResponse:
         job_id = uuid4().hex[:12]
         now = _utc_now_iso()
+        cleaned_note = (homeowner_note or "").strip() or None
         self._database.execute(
             """
-            INSERT INTO jobs (id, youtube_url, status, recipe_id, error_message, created_at, updated_at)
-            VALUES (?, ?, ?, ?, NULL, ?, ?)
+            INSERT INTO jobs (id, youtube_url, status, recipe_id, homeowner_note, error_message, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, NULL, ?, ?)
             """,
-            (job_id, youtube_url, JobStatus.COMPLETED.value, recipe_id, now, now),
+            (job_id, youtube_url, JobStatus.COMPLETED.value, recipe_id, cleaned_note, now, now),
         )
         return JobResponse(
             id=job_id,
@@ -54,6 +62,7 @@ class JobRepository:
             status=JobStatus.COMPLETED,
             recipe_id=recipe_id,
             share_token=share_token,
+            homeowner_note=cleaned_note,
             created_at=now,
             updated_at=now,
         )
@@ -96,6 +105,7 @@ class JobRepository:
             status=JobStatus(row["status"]),
             recipe_id=row["recipe_id"],
             share_token=row["share_token"],
+            homeowner_note=row.get("homeowner_note"),
             error_message=row["error_message"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],

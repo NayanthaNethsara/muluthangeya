@@ -31,7 +31,9 @@ from app.services import (
     RecipePipeline,
     SpeechService,
     StorageService,
+    contains_foreign_indic_script,
     encode_audio_to_mp3,
+    prepare_tts_script,
     sanitize_sinhala_text,
 )
 import app.services.tts_service as tts_service_module
@@ -166,7 +168,10 @@ async def test_process_recipe_job_pipeline(tmp_path, monkeypatch):
     job_repository = JobRepository(database)
     recipe_repository = RecipeRepository(database)
 
-    job = job_repository.create("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+    job = job_repository.create(
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        homeowner_note="4 guests, mild chili",
+    )
     tts_calls: list[str] = []
 
     async def fake_generate_content(**kwargs):
@@ -179,6 +184,7 @@ async def test_process_recipe_job_pipeline(tmp_path, monkeypatch):
         if isinstance(contents, str):
             payload = {
                 "title_si": "ක්‍රීම් සුදුළූණු කුකුල් මස්",
+                "summary_si": "මද ගින්නේ පිසගන්නා රසවත් සුදුළූණු කුකුල් මස් වට්ටෝරුවකි.",
                 "ingredients_spoken_script_si": "මේකට කුකුල් මස් ග්‍රෑම් පන්සීයක් සහ ලුණු තේ හැන්දක් දළ වශයෙන් ගන්න.",
                 "ingredients": [
                     {
@@ -207,14 +213,18 @@ async def test_process_recipe_job_pipeline(tmp_path, monkeypatch):
                 "steps": [
                     {
                         "step_number": 1,
+                        "stage_label_si": "මස් බැදීම",
                         "written_si": "තෙල් රත් කරලා කුකුල් මස් රන්වන් පාට වෙනකම් බැදගන්න.",
                         "spoken_script_si": "මුලින්ම තෙල් ටිකක් රත් කරලා කුකුල් මස් රන්වන් පාට වෙනකම් බැදගන්න.",
+                        "written_en": "Sear chicken until golden.",
                         "timestamp_seconds": 35,
                     },
                     {
                         "step_number": 2,
+                        "stage_label_si": "මද ගින්නේ පිසීම",
                         "written_si": "මද ගින්නේ විනාඩි දහයක් උයාගන්න.",
                         "spoken_script_si": "ඊට පස්සේ මද ගින්නේ විනාඩි දහයක් උයාගන්න.",
+                        "written_en": "Simmer on low heat for 10 minutes.",
                         "timestamp_seconds": 90,
                     },
                 ],
@@ -244,11 +254,13 @@ async def test_process_recipe_job_pipeline(tmp_path, monkeypatch):
             "steps": [
                 {
                     "step_number": 1,
+                    "stage_label_en": "Sear Chicken",
                     "instruction_en": "Sear chicken until golden.",
                     "timestamp_seconds": 35,
                 },
                 {
                     "step_number": 2,
+                    "stage_label_en": "Simmer",
                     "instruction_en": "Simmer on low heat for 10 minutes.",
                     "timestamp_seconds": 90,
                 },
@@ -266,7 +278,11 @@ async def test_process_recipe_job_pipeline(tmp_path, monkeypatch):
         speech_service=speech_service,
         genai_client=client,
     )
-    recipe_id = await pipeline.process_job(job.id, job.youtube_url)
+    recipe_id = await pipeline.process_job(
+        job.id,
+        job.youtube_url,
+        homeowner_note="4 guests, mild chili",
+    )
 
     updated_job = job_repository.get_by_id(job.id)
     assert updated_job is not None
@@ -276,6 +292,10 @@ async def test_process_recipe_job_pipeline(tmp_path, monkeypatch):
     recipe = recipe_repository.get_by_id(recipe_id)
     assert recipe is not None
     assert recipe.title_si == "ක්‍රීම් සුදුළූණු කුකුල් මස්"
+    assert recipe.homeowner_note == "4 guests, mild chili"
+    assert recipe.summary_si == "මද ගින්නේ පිසගන්නා රසවත් සුදුළූණු කුකුල් මස් වට්ටෝරුවකි."
+    assert recipe.steps[0].stage_label_si == "මස් බැදීම"
+    assert recipe.steps[0].written_en == "Sear chicken until golden."
     assert len(tts_calls) == 3
     assert (audio_dir / "recipes" / recipe_id / "ingredients.mp3").exists()
     assert (audio_dir / "recipes" / recipe_id / "step-1.mp3").exists()
@@ -746,6 +766,16 @@ def test_sanitize_sinhala_text_replaces_bengali_la():
     assert sanitize_sinhala_text("ලුණු") == "ලුණු"
 
 
+def test_script_purity_and_tts_preparation():
+    assert contains_foreign_indic_script("चिंच एकක්")
+    assert contains_foreign_indic_script("লුණු")
+    assert not contains_foreign_indic_script("සුදුළූණු බික් හයක්")
+    assert (
+        prepare_tts_script("ලුණු / ගම්මිරිස් (ස්වල්පයක්) දාන්න.")
+        == "ලුණු හෝ ගම්මිරිස්, ස්වල්පයක්, දාන්න."
+    )
+
+
 @pytest.mark.asyncio
 async def test_edge_tts_provider_streams_mp3(tmp_path, monkeypatch):
     audio_dir = tmp_path / "audio"
@@ -777,7 +807,7 @@ async def test_edge_tts_provider_streams_mp3(tmp_path, monkeypatch):
         "recipes/edge-1/ingredients.mp3",
     )
     assert url == "http://testserver/audio/recipes/edge-1/ingredients.mp3"
-    assert captured == {"text": "ආයුබෝවන්", "voice": "si-LK-ThiliniNeural", "rate": "-12%"}
+    assert captured == {"text": "ආයුබෝවන්", "voice": "si-LK-ThiliniNeural", "rate": "-8%"}
     written_file = audio_dir / "recipes" / "edge-1" / "ingredients.mp3"
     assert written_file.read_bytes() == b"ID3-fake-mp3-chunk-1-chunk-2"
 

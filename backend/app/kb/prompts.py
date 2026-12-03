@@ -9,37 +9,72 @@ def load_culinary_rules() -> dict:
         return json.load(rules_file)
 
 
-def build_extraction_prompt() -> str:
+def build_extraction_prompt(homeowner_note: str | None = None) -> str:
+    note_clause = (
+        f"\nHousehold preference note to keep in mind: {homeowner_note.strip()}\n"
+        if homeowner_note and homeowner_note.strip()
+        else ""
+    )
     return (
         "Analyze this cooking video and extract the exact recipe cleanly. "
         "Strip all non-recipe banter, sponsorships, channel promos, and filler intros. "
-        "Return structured JSON with: "
-        "1) title_en: concise dish title in English; "
-        "2) base_servings: integer number of servings (default to 4 if unstated); "
-        "3) cooking_method: brief method summary (e.g., pan-searing and simmering, baking); "
-        "4) ingredients: list of {name_en, quantity (numeric float or null if truly unquantifiable), "
-        "unit (original unit or 'to taste'), category (one of: protein, liquid, produce, grain, fat, spice, salt, other), "
-        "is_estimated (true if the speaker omits an exact amount and you estimated it visually from the video)}; "
-        "5) steps: consolidate into 5 to 8 practical, fluff-free kitchen steps (combine tiny micro-actions into logical cooking stages) with {step_number (1-based), instruction_en, timestamp_seconds (integer seconds where that stage starts in the video)}."
+        "Do NOT invent ingredients or seasonings that are not shown or mentioned in the video.\n"
+        f"{note_clause}"
+        "Return structured JSON with:\n"
+        "1) title_en: concise dish title in English;\n"
+        "2) base_servings: integer number of servings (default to 4 if unstated);\n"
+        "3) cooking_method: brief method summary (e.g., pan-searing and simmering, baking);\n"
+        "4) ingredients: list of {name_en, quantity (numeric float estimate whenever visible or measurable; "
+        "only null if truly unquantifiable like 'to taste'), unit (original unit or 'g'/'ml'/'tsp'/'tbsp'/'whole'), "
+        "category (one of: protein, liquid, produce, grain, fat, spice, salt, other), "
+        "is_estimated (true whenever the speaker omits an exact measurement and you estimated it visually)};\n"
+        "5) steps: consolidate into 5 to 8 practical, fluff-free kitchen steps (combine tiny micro-actions into logical cooking stages) "
+        "with {step_number (1-based), stage_label_en (2 to 4 word stage title like 'Boil Pasta' or 'Infuse Garlic Oil'), "
+        "instruction_en (accurate action preserving heat level, cooking duration, and visual doneness cues), "
+        "timestamp_seconds (integer seconds where that stage starts in the video)}."
     )
 
 
-def build_localization_prompt(culinary_rules: dict) -> str:
+def build_localization_prompt(
+    culinary_rules: dict,
+    homeowner_note: str | None = None,
+) -> str:
     rules_json = json.dumps(culinary_rules, ensure_ascii=False)
+    note_clause = (
+        f"\nHousehold instruction from sender (apply this thoughtfully to quantities, spice, or tips): {homeowner_note.strip()}\n"
+        if homeowner_note and homeowner_note.strip()
+        else ""
+    )
     return (
-        "Localize the extracted English recipe into practical Sri Lankan kitchen Sinhala using these culinary rules:\n"
-        f"{rules_json}\n\n"
+        "Localize the extracted English recipe into practical, natural Sri Lankan kitchen Sinhala using these culinary rules:\n"
+        f"{rules_json}\n"
+        f"{note_clause}\n"
         "Requirements:\n"
-        "- Convert all imperial measurements (cups, oz, lb, Fahrenheit, inches) to practical, rounded metric kitchen values (g, ml, °C, cm) or tablespoons/teaspoons (e.g., 448g -> 450g, 176°C -> 175°C or 180°C).\n"
+        "- Convert all imperial measurements (cups, oz, lb, Fahrenheit, inches) to practical, rounded metric kitchen values (g, ml, °C, cm) or tablespoons/teaspoons (e.g., 448g -> 450g, 176°C -> 180°C).\n"
         "- Map unfamiliar Western ingredients to Sri Lankan equivalents from ingredient_substitutions and include a short Sinhala substitution_note_si only when a local substitute or clarification helps.\n"
         "- Preserve is_estimated=true whenever quantities were visually estimated.\n"
         "- Assign each ingredient a stable short slug id (e.g. 'ing-1', 'ing-2').\n"
-        "- Provide display_quantity_si combining the metric quantity and Sinhala/metric unit clearly (e.g. 'ග්‍රෑම් 250', 'මිලි ලීටර් 240', 'මේස හැඳි 2', 'රස අනුව').\n"
-        "- Write title_si in clear Sinhala.\n"
-        "- Write ingredients_spoken_script_si as one natural spoken Sinhala (Kathika Bhashawa) script reading out all ingredients clearly for a cook listening at the stove, mentioning when an amount is an estimate (දළ වශයෙන්).\n"
-        "- For each step, write written_si (clean, concise Sinhala text for display) and spoken_script_si (natural spoken Kathika Bhashawa with conversational verbs like දාන්න, කලවම් කරන්න, මද ගින්නේ උයන්න; never formal Likhita endings).\n"
-        "- CRITICAL FOR AUDIO CLARITY: Both ingredients_spoken_script_si and every spoken_script_si MUST contain pure Sinhala script only—ZERO English/Latin words or Arabic digits. Transliterate kitchen loanwords into Sinhala (e.g. 'අවන් එක', 'බේකින් තැටිය', 'පෑන් එක', 'බටර්', 'පාර්මෙසන් චීස්') and spell numbers as natural spoken Sinhala words (e.g. 'ග්‍රෑම් හාරසිය පනහක්', 'සෙල්සියස් අංශක එකසිය හැත්තෑ පහට', 'මේස හැඳි දහයක්', 'විනාඩි දෙකක්'). Use commas and periods for calm natural pauses.\n"
+        "- display_quantity_si MUST be short and scannable with Arabic digits + Sinhala unit (e.g., 'ග්‍රෑම් 250', 'මිලි ලීටර් 120', 'මේස හැඳි 2', 'රස අනුව', 'ස්වල්පයක්'). Never spell out large numbers in display_quantity_si and never write 'පින්ච්' (use 'ඇඟිලි තුඩක පමණ' or 'ස්වල්පයක්').\n"
+        "- Write title_si as a natural Sinhala dish name (e.g., 'සුදුළූණු සහ ඔලිව් තෙල් පැස්ටා' rather than awkward word-for-word transliteration).\n"
+        "- Write summary_si in 1 to 2 clear Sinhala sentences summarizing the dish and the key cooking secret.\n"
+        "- Write ingredients_spoken_script_si as one warm, natural spoken Sinhala (Kathika Bhashawa) script reading out all ingredients clearly for a cook listening at the stove, mentioning 'දළ වශයෙන්' when an amount is estimated.\n"
+        "- For each step, write:\n"
+        "  - stage_label_si: short 2 to 4 word Sinhala stage heading (e.g., 'පැස්ටා තැම්බීම', 'සුදුළූණු බැදීම');\n"
+        "  - written_si: clean, faithful Sinhala kitchen instruction preserving heat level, timing, and visual doneness cues without adding unmentioned ingredients;\n"
+        "  - spoken_script_si: natural spoken Kathika Bhashawa with conversational verbs like දාන්න, කලවම් කරන්න, මද ගින්නේ උයන්න (never formal Likhita endings);\n"
+        "  - written_en: concise English reference sentence for that step.\n"
+        "- CRITICAL FOR AUDIO CLARITY: Every character in title_si, summary_si, stage_label_si, ingredients_spoken_script_si, and spoken_script_si MUST be pure Sinhala Unicode script or punctuation only—ZERO English/Latin letters, ZERO Arabic digits, ZERO parentheses/brackets/slashes, and ZERO Hindi/Devanagari/Bengali/Tamil characters. Transliterate kitchen loanwords into Sinhala (e.g. 'අවන් එක', 'බේකින් තැටිය', 'පෑන් එක', 'බටර්') and spell numbers as natural spoken Sinhala words inside spoken scripts (e.g. 'මිලි ලීටර් එකසිය විස්සක්', 'විනාඩි දෙකක්').\n"
+        "- Example good ingredient: {\"name_si\": \"ඔලිව් තෙල්\", \"display_quantity_si\": \"මිලි ලීටර් 120\"}\n"
+        "- Example good spoken step: \"රත් වුණු තෙලට සුදුළූණු පෙති ටික දාන්න. මද ගින්නේ රන්වන් පාට වෙනකම් විතරක් බැදගන්න, කර වෙන්න දෙන්න එපා.\"\n"
         "- Do not include emojis or markdown symbols."
+    )
+
+
+def build_sinhala_repair_prompt(raw_json: str) -> str:
+    return (
+        "The JSON below contains non-Sinhala Indic characters (such as Hindi/Devanagari or Bengali) inside Sinhala fields. "
+        "Rewrite ONLY those leaked non-Sinhala words into proper, natural Sri Lankan Sinhala Unicode script while preserving every field, id, number, and timestamp_seconds.\n\n"
+        f"JSON to repair:\n{raw_json}"
     )
 
 
@@ -53,11 +88,16 @@ def build_qa_system_prompt(
         "title_si": recipe.get("title_si"),
         "title_en": recipe.get("title_en"),
         "base_servings": recipe.get("base_servings"),
+        "current_servings": current_servings,
         "cooking_method": recipe.get("cooking_method"),
+        "homeowner_note": recipe.get("homeowner_note"),
+        "applied_changes": recipe.get("applied_changes", []),
+        "is_modified": recipe.get("is_modified", False),
         "ingredients": recipe.get("ingredients", []),
         "steps": [
             {
                 "step_number": step.get("step_number"),
+                "stage_label_si": step.get("stage_label_si"),
                 "written_si": step.get("written_si"),
                 "timestamp_seconds": step.get("timestamp_seconds"),
             }
@@ -79,9 +119,9 @@ def build_qa_system_prompt(
         f"{context_payload}\n\n"
         "Response rules:\n"
         "- Reply in natural spoken Sinhala (Kathika Bhashawa), strictly 2 to 4 short sentences.\n"
-        "- Use pure Sinhala script only—transliterate any English loanwords into Sinhala and write numbers in Sinhala words so text-to-speech pronounces them cleanly.\n"
+        "- Use pure Sinhala script only—transliterate any English loanwords into Sinhala and write numbers in Sinhala words so text-to-speech pronounces them cleanly. Never use Hindi/Devanagari/Bengali characters.\n"
         "- Plain text only: no markdown, no bullet points, no asterisks, no emojis.\n"
-        "- Call scale_servings(target_servings) ONLY when the cook asks to scale or adjust the recipe for a different number of people or servings; in your spoken reply, mention any pan-size or cooking-time adjustment.\n"
+        "- Call scale_servings(target_servings) ONLY when the cook asks to scale or adjust quantities for a different number of people or servings; in your spoken reply, mention any pan-size or cooking-time adjustment.\n"
         "- Call show_video_moment(timestamp_seconds, label_si) ONLY when the cook asks a visual or technique question (texture, color, cutting, folding, doneness) that maps to a specific step timestamp in the recipe.\n"
-        "- For ingredient substitution, missing items, or doneness questions, give a direct practical Sri Lankan kitchen answer without unnecessary tool calls."
+        "- For ingredient substitution questions (what can I use instead?), answer verbally without changing the recipe unless the cook explicitly asks to modify/swap/update the recipe on the page."
     )

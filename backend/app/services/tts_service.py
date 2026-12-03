@@ -20,6 +20,17 @@ RETRY_AFTER_PATTERN = re.compile(
 )
 
 
+def prepare_tts_script(text: str) -> str:
+    cleaned = (text or "").replace("\u09b2", "\u0dbd")
+    cleaned = cleaned.replace("(", ", ").replace(")", ", ")
+    cleaned = cleaned.replace("[", " ").replace("]", " ")
+    cleaned = cleaned.replace("/", " හෝ ").replace("·", ", ")
+    cleaned = cleaned.replace("**", "").replace("*", "").replace("#", "").replace("`", "")
+    cleaned = re.sub(r"\s*,\s*,+", ", ", cleaned)
+    cleaned = re.sub(r"\s+,", ",", cleaned)
+    return " ".join(cleaned.split()).strip()
+
+
 def extract_retry_delay_seconds(error_text: str, attempt: int) -> float:
     match = RETRY_AFTER_PATTERN.search(error_text)
     if match:
@@ -106,7 +117,7 @@ class SpeechService:
         communicate = edge_tts.Communicate(
             spoken_script_si,
             self._settings.edge_tts_voice,
-            rate="-12%",
+            rate="-8%",
         )
         buffer = io.BytesIO()
         async for chunk in communicate.stream():
@@ -148,19 +159,20 @@ class SpeechService:
         spoken_script_si: str,
         object_key: str,
     ) -> str:
+        prepared_script = prepare_tts_script(spoken_script_si)
         provider = self._settings.tts_provider
         if provider == "edge":
             mp3_bytes = await call_with_retry(
-                lambda: self._synthesize_with_edge_tts(spoken_script_si)
+                lambda: self._synthesize_with_edge_tts(prepared_script)
             )
             return await self._storage_service.upload_audio_mp3(object_key, mp3_bytes)
 
         if provider == "gemini":
-            mp3_bytes = await self._synthesize_with_gemini_tts(spoken_script_si)
+            mp3_bytes = await self._synthesize_with_gemini_tts(prepared_script)
             return await self._storage_service.upload_audio_mp3(object_key, mp3_bytes)
 
         try:
-            mp3_bytes = await self._synthesize_with_gemini_tts(spoken_script_si)
+            mp3_bytes = await self._synthesize_with_gemini_tts(prepared_script)
             return await self._storage_service.upload_audio_mp3(object_key, mp3_bytes)
         except Exception as exc:
             if not (is_daily_quota_error(exc) or is_transient_error(exc)):
@@ -171,6 +183,6 @@ class SpeechService:
                 object_key,
             )
             mp3_bytes = await call_with_retry(
-                lambda: self._synthesize_with_edge_tts(spoken_script_si)
+                lambda: self._synthesize_with_edge_tts(prepared_script)
             )
             return await self._storage_service.upload_audio_mp3(object_key, mp3_bytes)

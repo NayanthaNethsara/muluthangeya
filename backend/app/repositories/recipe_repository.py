@@ -14,6 +14,7 @@ def _row_to_recipe(row: dict[str, Any]) -> RecipeResponse:
     raw_ingredients: list[dict[str, Any]] = json.loads(row["ingredients_json"])
     raw_steps: list[dict[str, Any]] = json.loads(row["steps_json"])
     stored_token = row.get("share_token") or generate_share_token()
+    base_servings = row["base_servings"]
     return RecipeResponse(
         id=row["id"],
         share_token=stored_token,
@@ -21,8 +22,12 @@ def _row_to_recipe(row: dict[str, Any]) -> RecipeResponse:
         youtube_video_id=row["youtube_video_id"],
         title_en=row["title_en"],
         title_si=row["title_si"],
-        base_servings=row["base_servings"],
+        base_servings=base_servings,
+        current_servings=base_servings,
         cooking_method=row["cooking_method"],
+        channel_name=row.get("channel_name"),
+        summary_si=row.get("summary_si"),
+        homeowner_note=row.get("homeowner_note"),
         ingredients=[LocalizedIngredient(**item) for item in raw_ingredients],
         ingredients_spoken_script_si=row["ingredients_spoken_script_si"],
         ingredients_audio_url=row["ingredients_audio_url"],
@@ -50,10 +55,11 @@ class RecipeRepository:
             """
             INSERT INTO recipes (
                 id, share_token, youtube_url, youtube_video_id, title_en, title_si, base_servings,
-                cooking_method, ingredients_json, ingredients_spoken_script_si,
+                cooking_method, channel_name, summary_si, homeowner_note,
+                ingredients_json, ingredients_spoken_script_si,
                 ingredients_audio_url, steps_json, created_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET
                 share_token = EXCLUDED.share_token,
                 youtube_url = EXCLUDED.youtube_url,
@@ -62,6 +68,9 @@ class RecipeRepository:
                 title_si = EXCLUDED.title_si,
                 base_servings = EXCLUDED.base_servings,
                 cooking_method = EXCLUDED.cooking_method,
+                channel_name = EXCLUDED.channel_name,
+                summary_si = EXCLUDED.summary_si,
+                homeowner_note = EXCLUDED.homeowner_note,
                 ingredients_json = EXCLUDED.ingredients_json,
                 ingredients_spoken_script_si = EXCLUDED.ingredients_spoken_script_si,
                 ingredients_audio_url = EXCLUDED.ingredients_audio_url,
@@ -77,6 +86,9 @@ class RecipeRepository:
                 recipe.title_si,
                 recipe.base_servings,
                 recipe.cooking_method,
+                recipe.channel_name,
+                recipe.summary_si,
+                recipe.homeowner_note,
                 ingredients_json,
                 recipe.ingredients_spoken_script_si,
                 recipe.ingredients_audio_url,

@@ -37,6 +37,7 @@ class RecipeService:
         self,
         youtube_url: str,
         force_refresh: bool = False,
+        homeowner_note: str | None = None,
     ) -> tuple[JobResponse, bool]:
         try:
             video_id = extract_youtube_video_id(youtube_url)
@@ -44,16 +45,26 @@ class RecipeService:
             raise ValidationError(str(exc)) from exc
 
         cleaned_url = youtube_url.strip()
+        cleaned_note = (homeowner_note or "").strip() or None
         if not force_refresh:
             cached_recipe = self._recipe_repository.get_by_video_id(video_id)
             if cached_recipe is not None:
-                completed_job = self._job_repository.create_completed(
-                    cleaned_url,
-                    cached_recipe.id,
-                    share_token=cached_recipe.share_token,
+                note_matches = (
+                    cleaned_note is None
+                    or cleaned_note == (cached_recipe.homeowner_note or None)
                 )
-                return completed_job, False
-        pending_job = self._job_repository.create(cleaned_url)
+                if note_matches:
+                    completed_job = self._job_repository.create_completed(
+                        cleaned_url,
+                        cached_recipe.id,
+                        share_token=cached_recipe.share_token,
+                        homeowner_note=cached_recipe.homeowner_note,
+                    )
+                    return completed_job, False
+        pending_job = self._job_repository.create(
+            cleaned_url,
+            homeowner_note=cleaned_note,
+        )
         return pending_job, True
 
     def get_job(self, job_id: str) -> JobResponse:

@@ -16,11 +16,15 @@
     "All-purpose flour": "පාන් පිටි",
     "Heavy cream": "ක්‍රීම් හෝ ඝන පොල් කිරි",
     "Cilantro / Coriander leaves": "කොත්තමල්ලි කොළ",
+    "Parsley": "පාස්ලි කොළ (හෝ කොත්තමල්ලි කොළ)",
     "Scallions / Spring onions": "ලූණු කොළ",
     "Buttermilk": "මුදවපු කිරි හෝ දෙහි යුෂ මිශ්‍ර කිරි",
     "Brown sugar": "දුඹුරු සීනි හෝ කිතුල් හකුරු",
     "Red chili flakes": "කෑලි මිරිස්",
     "Cayenne pepper": "මිරිස් කුඩු",
+    "Olive oil": "ඔලිව් තෙල් (හෝ එළවළු තෙල්)",
+    "Lemon juice": "ලෙමන් හෝ දෙහි යුෂ",
+    "Pasta / Spaghetti": "ස්පැගටි පැස්ටා",
     "Cornstarch": "කෝන් ෆ්ලවර්",
     "Baking soda": "ආප්ප සෝඩා",
     "Cloves": "කරාබුනැටි",
@@ -28,7 +32,9 @@
     "Cinnamon": "කුරුඳු",
     "Curry leaves": "කරපිංචා",
     "Pandan leaf": "රම්පේ",
-    "Garlic cloves": "සුදුළූණු බික්"
+    "Garlic cloves": "සුදුළූණු බික්",
+    "Pinch": "ඇඟිලි තුඩක පමණ / ස්වල්පයක්",
+    "Al dente": "ඇතුළත තරමක් තද ගතියට තැම්බුණු"
   },
   "scaling_physics": {
     "linear_categories": ["protein", "liquid", "produce", "grain", "fat", "other"],

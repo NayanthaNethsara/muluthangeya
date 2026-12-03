@@ -25,12 +25,14 @@ async def create_recipe_job(
     job, should_run_worker = recipe_service.submit_youtube_url(
         payload.youtube_url,
         force_refresh=payload.force_refresh,
+        homeowner_note=payload.homeowner_note,
     )
     if should_run_worker:
         background_tasks.add_task(
             recipe_pipeline.process_job,
             job.id,
             job.youtube_url,
+            homeowner_note=payload.homeowner_note,
         )
     return job
 
