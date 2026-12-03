@@ -1,9 +1,11 @@
 services:
-  backend:
-    build: ./backend
+  muluthangeya:
+    build:
+      context: .
+      dockerfile: Dockerfile
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "8080:8080"
     env_file:
       - path: ./backend/.env
         required: false
@@ -11,13 +13,13 @@ services:
       DATABASE_PATH: /app/data/muluthangeya.db
       CHECKPOINT_DB_PATH: /app/data/checkpoints.db
       LOCAL_AUDIO_DIR: /app/data/audio
-      ALLOWED_ORIGINS: http://localhost:3000
-      PUBLIC_API_BASE_URL: http://localhost:8000
+      PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-/}
+      SITE_ADDRESS: ${SITE_ADDRESS:-:8080}
     volumes:
       - ./backend/data:/app/data
     healthcheck:
-      test: ["CMD", "uv", "run", "--no-dev", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
-      interval: 10s
+      test: ["CMD", "uv", "--directory", "/app/backend", "run", "--no-dev", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 10s
+      start_period: 15s

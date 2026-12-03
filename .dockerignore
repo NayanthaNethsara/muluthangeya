@@ -1,0 +1,15 @@
+.git
+.github
+**/node_modules
+frontend/.next
+backend/.venv
+backend/data
+backend/.env
+frontend/.env.local
+**/.pytest_cache
+**/__pycache__
+*.db
+*.db-*
+package-lock.json
+frontend/AGENTS.md
+docs
