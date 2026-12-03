@@ -238,7 +238,7 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
               aria-label="Muluthangeya"
               className="inline-flex items-center"
             >
-              <MuluthangeyaLogo className="h-11 w-auto sm:h-12" />
+              <MuluthangeyaLogo className="h-7 w-auto sm:h-8" />
             </Link>
           </div>
 

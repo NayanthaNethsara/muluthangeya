@@ -5,14 +5,14 @@ interface MuluthangeyaLogoProps {
 }
 
 export function MuluthangeyaLogo({
-  className = "h-14 w-auto",
+  className = "h-9 w-auto",
 }: MuluthangeyaLogoProps) {
   return (
     <Image
       src="/muluthangeya-logo.png"
       alt="Muluthangeya"
-      width={2752}
-      height={1536}
+      width={640}
+      height={218}
       unoptimized
       className={className}
     />
