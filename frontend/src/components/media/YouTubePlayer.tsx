@@ -15,6 +15,7 @@ interface YouTubePlayerProps {
   startSeconds?: number;
   playTrigger?: number;
   onPlayStart?: () => void;
+  onTimeUpdate?: (currentTimeSeconds: number) => void;
 }
 
 const YOUTUBE_ORIGIN = "https://www.youtube.com";
@@ -27,6 +28,7 @@ export function YouTubePlayer({
   startSeconds = 0,
   playTrigger = 0,
   onPlayStart,
+  onTimeUpdate,
 }: YouTubePlayerProps) {
   const playerId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -35,6 +37,9 @@ export function YouTubePlayer({
   const pendingSeekRef = useRef<number | null>(null);
   const loadedVideoIdRef = useRef(videoId);
   const onPlayStartRef = useRef(onPlayStart);
+  const onTimeUpdateRef = useRef(onTimeUpdate);
+  const isPlayingRef = useRef(false);
+  const lastReportedSecondRef = useRef(-1);
 
   const origin = useSyncExternalStore(
     subscribeNoop,
@@ -47,10 +52,16 @@ export function YouTubePlayer({
   }, [onPlayStart]);
 
   useEffect(() => {
+    onTimeUpdateRef.current = onTimeUpdate;
+  }, [onTimeUpdate]);
+
+  useEffect(() => {
     if (loadedVideoIdRef.current !== videoId) {
       loadedVideoIdRef.current = videoId;
       isReadyRef.current = false;
       pendingSeekRef.current = null;
+      isPlayingRef.current = false;
+      lastReportedSecondRef.current = -1;
     }
   }, [videoId]);
 
@@ -66,6 +77,12 @@ export function YouTubePlayer({
       if (event.origin !== YOUTUBE_ORIGIN || typeof event.data !== "string") {
         return;
       }
+      if (
+        iframeRef.current?.contentWindow &&
+        event.source !== iframeRef.current.contentWindow
+      ) {
+        return;
+      }
       try {
         const payload = JSON.parse(event.data) as {
           event?: string;
@@ -79,8 +96,36 @@ export function YouTubePlayer({
             postPlayerCommand("seekTo", [targetSeconds, true]);
             postPlayerCommand("playVideo");
           }
-        } else if (payload.event === "onStateChange" && payload.info === 1) {
-          onPlayStartRef.current?.();
+        } else if (payload.event === "onStateChange") {
+          isPlayingRef.current = payload.info === 1;
+          if (payload.info === 1) {
+            onPlayStartRef.current?.();
+          }
+        } else if (
+          payload.event === "infoDelivery" &&
+          payload.info &&
+          typeof payload.info === "object"
+        ) {
+          const info = payload.info as {
+            currentTime?: unknown;
+            playerState?: unknown;
+          };
+          if (typeof info.playerState === "number") {
+            isPlayingRef.current = info.playerState === 1;
+            if (info.playerState === 1) {
+              onPlayStartRef.current?.();
+            }
+          }
+          if (isPlayingRef.current && typeof info.currentTime === "number") {
+            const wholeSecond = Math.floor(info.currentTime);
+            if (
+              wholeSecond >= 0 &&
+              wholeSecond !== lastReportedSecondRef.current
+            ) {
+              lastReportedSecondRef.current = wholeSecond;
+              onTimeUpdateRef.current?.(wholeSecond);
+            }
+          }
         }
       } catch {
         // Ignore non-JSON postMessage frames.

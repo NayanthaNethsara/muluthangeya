@@ -71,6 +71,7 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
     handleSeekVideoOnly,
     handleStepSeekVideo,
     handleVideoPlayStart,
+    handleVideoTimeUpdate,
     handleSelectStep,
     handlePlayTrack,
     handlePrevTrack,
@@ -323,6 +324,7 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
                 startSeconds={videoStartSeconds}
                 playTrigger={videoPlayTrigger}
                 onPlayStart={handleVideoPlayStart}
+                onTimeUpdate={handleVideoTimeUpdate}
               />
             </section>
 

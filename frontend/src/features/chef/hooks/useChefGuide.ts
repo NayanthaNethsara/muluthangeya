@@ -258,6 +258,26 @@ export function useChefGuide(recipeId: string, shareToken: string) {
     setActivePlayerId("youtube-video");
   }, []);
 
+  const handleVideoTimeUpdate = useCallback(
+    (currentTimeSeconds: number) => {
+      if (isMainPlaying || displayedSteps.length === 0) {
+        return;
+      }
+      let matchedStepNumber = displayedSteps[0].step_number;
+      for (const step of displayedSteps) {
+        if (step.timestamp_seconds <= currentTimeSeconds) {
+          matchedStepNumber = step.step_number;
+        } else {
+          break;
+        }
+      }
+      setSelectedTrack((prev) =>
+        prev === matchedStepNumber ? prev : matchedStepNumber
+      );
+    },
+    [displayedSteps, isMainPlaying]
+  );
+
   const handleSelectStep = useCallback((stepNumber: number) => {
     setSelectedTrack(stepNumber);
   }, []);
@@ -389,6 +409,7 @@ export function useChefGuide(recipeId: string, shareToken: string) {
     handleSeekVideoOnly,
     handleStepSeekVideo,
     handleVideoPlayStart,
+    handleVideoTimeUpdate,
     handleSelectStep,
     handlePlayTrack,
     handlePrevTrack,
