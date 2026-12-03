@@ -18,12 +18,14 @@ RETRY_AFTER_PATTERN = re.compile(
     r"(?:retry in\s+(\d+(?:\.\d+)?)s|['\"]retryDelay['\"]:\s*['\"](\d+)s['\"])",
     re.IGNORECASE,
 )
+GEMINI_TTS_STYLE = "calm, warm, clear"
 
 
 def prepare_tts_script(text: str) -> str:
     cleaned = (text or "").replace("\u09b2", "\u0dbd")
     cleaned = cleaned.replace("(", ", ").replace(")", ", ")
     cleaned = cleaned.replace("[", " ").replace("]", " ")
+    cleaned = cleaned.replace("<", " ").replace(">", " ")
     cleaned = cleaned.replace("/", " හෝ ").replace("·", ", ")
     cleaned = cleaned.replace("**", "").replace("*", "").replace("#", "").replace("`", "")
     cleaned = re.sub(r"\s*,\s*,+", ", ", cleaned)
@@ -134,9 +136,14 @@ class SpeechService:
         async def _invoke_gemini_tts():
             return await active_client.aio.models.generate_content(
                 model=self._settings.gemini_tts_model,
-                contents=(
-                    "Speak clearly at a calm, natural kitchen-instruction pace in spoken "
-                    f"Sri Lankan Sinhala (Kathika Bhashawa). Pronounce every word distinctly:\n{spoken_script_si}"
+                contents=types.Content(
+                    role="user",
+                    parts=[
+                        types.Part(
+                            text=spoken_script_si,
+                            speech_metadata=types.SpeechMetadata(style=GEMINI_TTS_STYLE),
+                        )
+                    ],
                 ),
                 config=types.GenerateContentConfig(
                     response_modalities=["AUDIO"],

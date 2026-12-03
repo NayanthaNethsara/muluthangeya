@@ -2,6 +2,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
@@ -33,6 +34,11 @@ def load_settings(
     database_path: str | None = None,
     checkpoint_db_path: str | None = None,
 ) -> Settings:
+    if "PYTEST_CURRENT_TEST" not in os.environ:
+        env_file = Path(__file__).resolve().parents[2] / ".env"
+        if env_file.is_file():
+            load_dotenv(env_file, override=False)
+
     tts_provider = os.getenv("TTS_PROVIDER", "auto").strip().lower()
     raw_concurrency = os.getenv("TTS_MAX_CONCURRENCY", "").strip()
     if raw_concurrency.isdigit() and int(raw_concurrency) > 0:
@@ -61,7 +67,7 @@ def load_settings(
         s3_bucket_name=os.getenv("S3_BUCKET_NAME", "").strip(),
         aws_region=os.getenv("AWS_REGION", "ap-south-1").strip(),
         s3_public_base_url=os.getenv("S3_PUBLIC_BASE_URL", "").strip().rstrip("/"),
-        gemini_text_model=os.getenv("GEMINI_TEXT_MODEL", "gemini-3.5-flash-lite"),
+        gemini_text_model=os.getenv("GEMINI_TEXT_MODEL", "gemini-3.5-flash"),
         gemini_tts_model=os.getenv("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts"),
         gemini_tts_voice=os.getenv("GEMINI_TTS_VOICE", "Aoede"),
         tts_provider=tts_provider,
