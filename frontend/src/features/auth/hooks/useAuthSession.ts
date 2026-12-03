@@ -11,22 +11,38 @@ export function useAuthSession() {
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
 
   useEffect(() => {
-    if (!getStoredAuthToken()) {
-      setIsCheckingAuth(false);
-      return;
+    let isCancelled = false;
+
+    async function verifySession() {
+      if (!getStoredAuthToken()) {
+        await Promise.resolve();
+        if (!isCancelled) {
+          setIsCheckingAuth(false);
+        }
+        return;
+      }
+
+      try {
+        const user = await fetchCurrentUser();
+        if (!isCancelled) {
+          setAuthenticatedUser(user.username);
+        }
+      } catch {
+        clearStoredAuthToken();
+        if (!isCancelled) {
+          setAuthenticatedUser(null);
+        }
+      } finally {
+        if (!isCancelled) {
+          setIsCheckingAuth(false);
+        }
+      }
     }
 
-    fetchCurrentUser()
-      .then((user) => {
-        setAuthenticatedUser(user.username);
-      })
-      .catch(() => {
-        clearStoredAuthToken();
-        setAuthenticatedUser(null);
-      })
-      .finally(() => {
-        setIsCheckingAuth(false);
-      });
+    void verifySession();
+    return () => {
+      isCancelled = true;
+    };
   }, []);
 
   const handleLoginSuccess = useCallback((username: string) => {

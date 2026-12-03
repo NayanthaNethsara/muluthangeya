@@ -66,11 +66,10 @@ export function SinhalaAudioPlayer({
     if (!audioElement) {
       return;
     }
-    if (activePlayerId && activePlayerId !== playerId && isPlaying) {
+    if (activePlayerId && activePlayerId !== playerId && !audioElement.paused) {
       audioElement.pause();
-      setIsPlaying(false);
     }
-  }, [activePlayerId, isPlaying, playerId]);
+  }, [activePlayerId, playerId]);
 
   useEffect(() => {
     const audioElement = audioRef.current;
@@ -85,10 +84,6 @@ export function SinhalaAudioPlayer({
     if (!audioElement || !src) {
       return;
     }
-    setHasEnded(false);
-    setCurrentTime(0);
-    setDuration(0);
-    setIsPlaying(false);
     audioElement.load();
     audioElement.playbackRate = playbackRate;
 
@@ -113,7 +108,6 @@ export function SinhalaAudioPlayer({
 
     if (isPlaying) {
       audioElement.pause();
-      setIsPlaying(false);
       return;
     }
 
@@ -158,6 +152,13 @@ export function SinhalaAudioPlayer({
     if (audioRef.current) {
       audioRef.current.muted = nextMuted;
     }
+  }
+
+  function handleLoadStart() {
+    setHasEnded(false);
+    setCurrentTime(0);
+    setDuration(0);
+    setIsPlaying(false);
   }
 
   function handleLoadedMetadata() {
@@ -211,9 +212,11 @@ export function SinhalaAudioPlayer({
         src={src}
         muted={isMuted}
         preload="metadata"
+        onLoadStart={handleLoadStart}
         onLoadedMetadata={handleLoadedMetadata}
         onTimeUpdate={handleTimeUpdate}
         onEnded={handleTrackEnded}
+        onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
       />
 

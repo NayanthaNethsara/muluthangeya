@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 interface YouTubeThumbnailProps {
   videoId: string;
@@ -20,11 +20,10 @@ export function YouTubeThumbnail({
   const maxResUrl = `https://i.ytimg.com/vi/${encodedId}/maxresdefault.jpg`;
   const mediumResUrl = `https://i.ytimg.com/vi/${encodedId}/mqdefault.jpg`;
 
-  const [src, setSrc] = useState(maxResUrl);
-
-  useEffect(() => {
-    setSrc(maxResUrl);
-  }, [maxResUrl]);
+  const [fallbackForVideoId, setFallbackForVideoId] = useState<string | null>(
+    null
+  );
+  const src = fallbackForVideoId === videoId ? mediumResUrl : maxResUrl;
 
   return (
     <Image
@@ -36,13 +35,13 @@ export function YouTubeThumbnail({
       className={className}
       onError={() => {
         if (src !== mediumResUrl) {
-          setSrc(mediumResUrl);
+          setFallbackForVideoId(videoId);
         }
       }}
       onLoad={(event) => {
         const img = event.currentTarget;
         if (src === maxResUrl && img.naturalWidth > 0 && img.naturalWidth <= 120) {
-          setSrc(mediumResUrl);
+          setFallbackForVideoId(videoId);
         }
       }}
     />

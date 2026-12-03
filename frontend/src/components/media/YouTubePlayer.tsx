@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 
 interface YouTubePlayerProps {
   videoId: string;
@@ -11,6 +17,7 @@ interface YouTubePlayerProps {
 }
 
 const YOUTUBE_ORIGIN = "https://www.youtube.com";
+const subscribeNoop = () => () => {};
 
 export function YouTubePlayer({
   videoId,
@@ -24,24 +31,25 @@ export function YouTubePlayer({
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const isReadyRef = useRef(false);
   const pendingSeekRef = useRef<number | null>(null);
+  const loadedVideoIdRef = useRef(videoId);
   const onPlayStartRef = useRef(onPlayStart);
 
-  const [origin] = useState(() =>
-    typeof window !== "undefined" ? window.location.origin : ""
+  const origin = useSyncExternalStore(
+    subscribeNoop,
+    () => window.location.origin,
+    () => ""
   );
-  const [fallbackStart, setFallbackStart] = useState<{
-    start: number;
-    autoplay: number;
-  } | null>(null);
 
   useEffect(() => {
     onPlayStartRef.current = onPlayStart;
   }, [onPlayStart]);
 
   useEffect(() => {
-    isReadyRef.current = false;
-    pendingSeekRef.current = null;
-    setFallbackStart(null);
+    if (loadedVideoIdRef.current !== videoId) {
+      loadedVideoIdRef.current = videoId;
+      isReadyRef.current = false;
+      pendingSeekRef.current = null;
+    }
   }, [videoId]);
 
   const postPlayerCommand = useCallback((func: string, args: unknown[] = []) => {
@@ -83,6 +91,29 @@ export function YouTubePlayer({
 
   const safeStart = Math.max(0, Math.floor(startSeconds));
 
+  const buildEmbedUrl = useCallback(
+    (startAt?: number, autoplay?: boolean) => {
+      const queryParams = new URLSearchParams({
+        enablejsapi: "1",
+        playsinline: "1",
+        rel: "0",
+      });
+      if (origin) {
+        queryParams.set("origin", origin);
+      }
+      if (startAt !== undefined) {
+        queryParams.set("start", String(startAt));
+      }
+      if (autoplay) {
+        queryParams.set("autoplay", "1");
+      }
+      return `${YOUTUBE_ORIGIN}/embed/${encodeURIComponent(
+        videoId
+      )}?${queryParams.toString()}`;
+    },
+    [origin, videoId]
+  );
+
   useEffect(() => {
     if (playTrigger <= 0) {
       return;
@@ -99,9 +130,11 @@ export function YouTubePlayer({
       postPlayerCommand("playVideo");
     } else {
       pendingSeekRef.current = safeStart;
-      setFallbackStart({ start: safeStart, autoplay: 1 });
+      if (iframeRef.current) {
+        iframeRef.current.src = buildEmbedUrl(safeStart, true);
+      }
     }
-  }, [playTrigger, postPlayerCommand, safeStart]);
+  }, [buildEmbedUrl, playTrigger, postPlayerCommand, safeStart]);
 
   function handleIframeLoad() {
     iframeRef.current?.contentWindow?.postMessage(
@@ -109,23 +142,6 @@ export function YouTubePlayer({
       YOUTUBE_ORIGIN
     );
   }
-
-  const queryParams = new URLSearchParams({
-    enablejsapi: "1",
-    playsinline: "1",
-    rel: "0",
-  });
-  if (origin) {
-    queryParams.set("origin", origin);
-  }
-  if (fallbackStart) {
-    queryParams.set("start", String(fallbackStart.start));
-    queryParams.set("autoplay", String(fallbackStart.autoplay));
-  }
-
-  const embedUrl = `${YOUTUBE_ORIGIN}/embed/${encodeURIComponent(
-    videoId
-  )}?${queryParams.toString()}`;
 
   return (
     <div
@@ -135,7 +151,7 @@ export function YouTubePlayer({
       <iframe
         key={videoId}
         ref={iframeRef}
-        src={embedUrl}
+        src={buildEmbedUrl()}
         title={title}
         onLoad={handleIframeLoad}
         referrerPolicy="strict-origin-when-cross-origin"

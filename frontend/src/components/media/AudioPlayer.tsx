@@ -35,21 +35,16 @@ export function AudioPlayer({
     if (!audioElement) {
       return;
     }
-    if (playerId && activePlayerId && activePlayerId !== playerId && isPlaying) {
+    if (playerId && activePlayerId && activePlayerId !== playerId && !audioElement.paused) {
       audioElement.pause();
-      setIsPlaying(false);
     }
-  }, [activePlayerId, isPlaying, playerId]);
+  }, [activePlayerId, playerId]);
 
   useEffect(() => {
     const audioElement = audioRef.current;
     if (!audioElement || !src) {
       return;
     }
-    setHasEnded(false);
-    setCurrentTime(0);
-    setDuration(0);
-    setIsPlaying(false);
     audioElement.load();
 
     if (autoPlayOnChange) {
@@ -75,7 +70,6 @@ export function AudioPlayer({
 
     if (isPlaying) {
       audioElement.pause();
-      setIsPlaying(false);
       return;
     }
 
@@ -94,6 +88,13 @@ export function AudioPlayer({
       .catch(() => {
         setIsPlaying(false);
       });
+  }
+
+  function handleLoadStart() {
+    setHasEnded(false);
+    setCurrentTime(0);
+    setDuration(0);
+    setIsPlaying(false);
   }
 
   function handleLoadedMetadata() {
@@ -133,9 +134,11 @@ export function AudioPlayer({
         ref={audioRef}
         src={src}
         preload="metadata"
+        onLoadStart={handleLoadStart}
         onLoadedMetadata={handleLoadedMetadata}
         onTimeUpdate={handleTimeUpdate}
         onEnded={handleEnded}
+        onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
       />
       <button
