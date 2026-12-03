@@ -9,6 +9,10 @@ concurrency:
   group: deploy-production
   cancel-in-progress: false
 
+permissions:
+  id-token: write
+  contents: read
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -48,9 +52,8 @@ jobs:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ vars.AWS_REGION || 'ap-south-1' }}
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-southeast-2' }}
 
       - name: Login to Amazon ECR
         id: login-ecr
@@ -73,7 +76,7 @@ jobs:
 
       - name: Deploy container to EC2 via SSM
         env:
-          AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+          AWS_REGION: ${{ vars.AWS_REGION || 'ap-southeast-2' }}
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
           ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY || 'muluthangeya' }}
           IMAGE_TAG: ${{ github.sha }}
@@ -81,20 +84,29 @@ jobs:
         run: |
           set -euo pipefail
           IMAGE="${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
+          python3 - <<'PY' > /tmp/ssm-params.json
+          import json, os
+          registry = os.environ["ECR_REGISTRY"]
+          region = os.environ["AWS_REGION"]
+          image = f"{registry}/{os.environ['ECR_REPOSITORY']}:{os.environ['IMAGE_TAG']}"
+          commands = [
+              "set -euo pipefail",
+              f"aws ecr get-login-password --region {region} | docker login --username AWS --password-stdin {registry}",
+              f"docker pull {image}",
+              "docker rm -f muluthangeya || true",
+              f"docker run -d --name muluthangeya --restart unless-stopped -p 80:80 -p 443:443 -v /opt/muluthangeya/data:/app/data --env-file /opt/muluthangeya/.env {image}",
+              "for i in $(seq 1 25); do if docker exec muluthangeya uv --directory /app/backend run --no-dev python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\" >/dev/null 2>&1; then exit 0; fi; sleep 2; done; echo 'Health check failed'; docker logs muluthangeya; exit 1",
+              "docker image prune -f",
+          ]
+          print(json.dumps({"commands": commands}))
+          PY
+
           COMMAND_ID=$(aws ssm send-command \
             --region "$AWS_REGION" \
             --instance-ids "$EC2_INSTANCE_ID" \
             --document-name "AWS-RunShellScript" \
             --comment "Deploy Muluthangeya ${IMAGE_TAG}" \
-            --parameters "commands=[
-              'set -euo pipefail',
-              'aws ecr get-login-password --region ${AWS_REGION} | docker login --username AWS --password-stdin ${ECR_REGISTRY}',
-              'docker pull ${IMAGE}',
-              'docker rm -f muluthangeya || true',
-              'docker run -d --name muluthangeya --restart unless-stopped -p 80:80 -p 443:443 -v /opt/muluthangeya/data:/app/data --env-file /opt/muluthangeya/.env ${IMAGE}',
-              'for i in \$(seq 1 20); do if curl -fsS http://127.0.0.1:80/health >/dev/null 2>&1 || curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1; then break; fi; sleep 2; done',
-              'docker image prune -f'
-            ]" \
+            --parameters file:///tmp/ssm-params.json \
             --query "Command.CommandId" \
             --output text)
 
