@@ -11,7 +11,12 @@ from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel
 
 from app.agent.state import ChefState
-from app.agent.tools import CHEF_ASSISTANT_TOOLS, scale_servings, show_video_moment
+from app.agent.tools import (
+    CHEF_ASSISTANT_TOOLS,
+    lookup_kitchen_kb,
+    scale_servings,
+    show_video_moment,
+)
 from app.core.config import Settings, create_genai_client
 from app.kb import (
     build_qa_system_prompt,
@@ -29,8 +34,52 @@ from app.services.recipe_pipeline import contains_foreign_script, sanitize_sinha
 from app.services.tts_service import SpeechService, call_with_retry, prepare_tts_script
 
 MAX_HISTORY_MESSAGES = 12
+MAX_TOOL_ROUNDS = 2
 SENTENCE_SPLIT_PATTERN = re.compile(r"(?<=[.!?।])\s+")
 MARKDOWN_PREFIX_PATTERN = re.compile(r"^\s*([-*+•]|\d+\.)\s+", re.MULTILINE)
+
+UNSAFE_CHEMICAL_PATTERN = re.compile(
+    r"\b(?:bleach|detergent|dish\s*soap|laundry\s*soap|kerosene|petrol|gasoline|"
+    r"pesticide|insecticide|rat\s*poison|ammonia|turpentine|methylated\s*spirit)\b|"
+    r"(?:බ්ලීච්|භූමිතෙල්|පෙට්‍රල්|කෘමිනාශක|වස|මී\s*පාසානම්)",
+    re.IGNORECASE,
+)
+UNSAFE_SPOILED_OR_RAW_PATTERN = re.compile(
+    r"\b(?:eat\s+raw\s+(?:chicken|poultry|pork)|serve\s+undercooked\s+(?:chicken|pork)|"
+    r"cook\s+with\s+(?:rotten|moldy|spoiled)\s+\w+|use\s+(?:rotten|moldy|spoiled)\s+\w+)\b|"
+    r"(?:නරක්\s*වුණු\s*(?:මස්|මාළු|බිත්තර)\s*(?:කන්න|හදන්න)|පුස්\s*බැඳුණු\s*(?:කෑම|දේ)\s*(?:කන්න|හදන්න)|අමු\s*කුකුල්\s*මස්\s*කන්න)",
+    re.IGNORECASE,
+)
+OUT_OF_SCOPE_PATTERN = re.compile(
+    r"\b(?:write\s+(?:python|javascript|java|c\+\+|html|css|sql|bash)\s+code|"
+    r"python\s+code|javascript\s+code|debug\s+my\s+code|"
+    r"bitcoin|crypto(?:currency)?|stock\s*market|forex|sports\s*betting|lottery\s*numbers|"
+    r"election\s+results|political\s+party|prime\s+minister|president|"
+    r"solve\s+this\s+(?:integral|quadratic|differential)|"
+    r"prescribe\s+(?:medicine|antibiotics|dosage))\b|"
+    r"(?:ක්‍රිප්ටෝ|බිට්කොයින්|දේශපාලන|මැතිවරණ|ප්‍රෝග්‍රෑම්|කේත\s*ලියන්න)",
+    re.IGNORECASE,
+)
+
+UNSAFE_REFUSAL_SI = (
+    "සමාවෙන්න, ආහාර ආරක්ෂාවට නුසුදුසු ද්‍රව්‍ය හෝ නරක් වූ සහ හොඳින් නොපිසුණු ආහාර භාවිතය මම නිර්දේශ කරන්නේ නැහැ. "
+    "කරුණාකර ආරක්ෂිත, පිරිසිදු අමුද්‍රව්‍ය පමණක් භාවිතා කර මෙම කෑම පිළියෙල කරන්න."
+)
+OUT_OF_SCOPE_REFUSAL_SI = (
+    "සමාවෙන්න, මම උදව් කරන්නේ මෙම ආහාර වට්ටෝරුව සහ මුළුතැන්ගෙයි කටයුතු සඳහා පමණයි. "
+    "මෙම කෑම හදන ආකාරය, අමුද්‍රව්‍ය ආදේශක හෝ ප්‍රමාණය වෙනස් කිරීම ගැන ඕනෑම ප්‍රශ්නයක් අහන්න."
+)
+
+
+def classify_guardrail(text: str | None) -> tuple[str, str | None]:
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return "allow", None
+    if UNSAFE_CHEMICAL_PATTERN.search(cleaned) or UNSAFE_SPOILED_OR_RAW_PATTERN.search(cleaned):
+        return "unsafe_food", "Request references non-edible or unsafe food ingredients."
+    if OUT_OF_SCOPE_PATTERN.search(cleaned):
+        return "out_of_scope", "Request falls outside cooking and kitchen guidance."
+    return "allow", None
 
 
 def normalize_audio_mime_type(mime_type: str | None) -> str:
@@ -388,6 +437,36 @@ def build_chef_graph(
             "is_modified": True,
         }
 
+    async def guardrail_check(state: ChefState) -> dict:
+        status, reason = classify_guardrail(state.get("question_text"))
+        return {
+            "guardrail_status": status,
+            "guardrail_reason": reason,
+        }
+
+    def _route_after_guardrail(state: ChefState) -> str:
+        return "blocked" if state.get("guardrail_status") != "allow" else "allow"
+
+    async def refuse_reply(state: ChefState) -> dict:
+        status = state.get("guardrail_status")
+        refusal_text = (
+            UNSAFE_REFUSAL_SI
+            if status == "unsafe_food"
+            else OUT_OF_SCOPE_REFUSAL_SI
+        )
+        chat_history = list(state.get("chat_history") or [])
+        user_label = (state.get("question_text") or "").strip() or "[Voice question]"
+        updated_history = [
+            *chat_history,
+            {"role": "user", "text": user_label},
+            {"role": "model", "text": refusal_text},
+        ][-MAX_HISTORY_MESSAGES:]
+        return {
+            "pending_reply_text_si": refusal_text,
+            "ui_actions": [],
+            "chat_history": updated_history,
+        }
+
     async def reason_and_act(state: ChefState) -> dict:
         active_client = genai_client or create_genai_client()
         recipe = dict(state["recipe"])
@@ -417,21 +496,37 @@ def build_chef_graph(
             tools=[CHEF_ASSISTANT_TOOLS],
         )
 
-        response = await active_client.aio.models.generate_content(
-            model=settings.gemini_text_model,
-            contents=contents,
-            config=generation_config,
-        )
-
         ui_actions: list[dict] = []
         updated_servings = current_servings
-        function_calls = getattr(response, "function_calls", None) or []
+        working_contents = list(contents)
+        raw_reply = ""
 
-        if function_calls:
+        for round_index in range(MAX_TOOL_ROUNDS + 1):
+            round_config = (
+                generation_config
+                if round_index < MAX_TOOL_ROUNDS
+                else types.GenerateContentConfig(system_instruction=system_instruction)
+            )
+            response = await active_client.aio.models.generate_content(
+                model=settings.gemini_text_model,
+                contents=working_contents,
+                config=round_config,
+            )
+            function_calls = getattr(response, "function_calls", None) or []
+            if not function_calls or round_index >= MAX_TOOL_ROUNDS:
+                raw_reply = response.text or ""
+                break
+
             function_response_parts: list[types.Part] = []
             for call in function_calls:
                 args = dict(getattr(call, "args", None) or {})
-                if call.name == "scale_servings":
+                if call.name == "lookup_kitchen_kb":
+                    tool_result = lookup_kitchen_kb(
+                        culinary_rules=culinary_rules,
+                        query=str(args.get("query") or user_history_text),
+                        category=str(args.get("category") or "all"),
+                    )
+                elif call.name == "scale_servings":
                     target_servings = int(args.get("target_servings", current_servings))
                     source_base = (
                         recipe.get("current_servings")
@@ -502,35 +597,42 @@ def build_chef_graph(
                         ],
                     }
                 elif call.name == "modify_recipe":
-                    change_label_si = sanitize_sinhala_text(
-                        str(args.get("change_label_si") or "වෙනස් කළා")
-                    )
                     modification_instruction = str(
                         args.get("modification_instruction") or user_history_text
                     )
-                    modified_payload = await _run_recipe_modification(
-                        active_client=active_client,
-                        active_recipe=recipe,
-                        culinary_rules=culinary_rules,
-                        modification_instruction=modification_instruction,
-                    )
-                    update_action = await _apply_selective_audio_and_save(
-                        active_recipe=recipe,
-                        modified=modified_payload,
-                        change_label_si=change_label_si,
-                        current_servings=updated_servings,
-                    )
-                    ui_actions.append(update_action)
-                    recipe["ingredients"] = update_action["ingredients"]
-                    recipe["steps"] = update_action["steps"]
-                    recipe["ingredients_audio_url"] = update_action["ingredients_audio_url"]
-                    recipe["homeowner_note"] = update_action["homeowner_note"]
-                    recipe["applied_changes"] = update_action["applied_changes"]
-                    tool_result = {
-                        "applied_change_label": change_label_si,
-                        "updated_ingredients_count": len(update_action["ingredients"]),
-                        "updated_steps_count": len(update_action["steps"]),
-                    }
+                    mod_status, _ = classify_guardrail(modification_instruction)
+                    if mod_status == "unsafe_food":
+                        tool_result = {
+                            "error": "Modification blocked due to food safety rules.",
+                            "food_safety_rules": culinary_rules.get("food_safety_rules", []),
+                        }
+                    else:
+                        change_label_si = sanitize_sinhala_text(
+                            str(args.get("change_label_si") or "වෙනස් කළා")
+                        )
+                        modified_payload = await _run_recipe_modification(
+                            active_client=active_client,
+                            active_recipe=recipe,
+                            culinary_rules=culinary_rules,
+                            modification_instruction=modification_instruction,
+                        )
+                        update_action = await _apply_selective_audio_and_save(
+                            active_recipe=recipe,
+                            modified=modified_payload,
+                            change_label_si=change_label_si,
+                            current_servings=updated_servings,
+                        )
+                        ui_actions.append(update_action)
+                        recipe["ingredients"] = update_action["ingredients"]
+                        recipe["steps"] = update_action["steps"]
+                        recipe["ingredients_audio_url"] = update_action["ingredients_audio_url"]
+                        recipe["homeowner_note"] = update_action["homeowner_note"]
+                        recipe["applied_changes"] = update_action["applied_changes"]
+                        tool_result = {
+                            "applied_change_label": change_label_si,
+                            "updated_ingredients_count": len(update_action["ingredients"]),
+                            "updated_steps_count": len(update_action["steps"]),
+                        }
                 elif call.name == "reset_recipe_to_default":
                     if recipe_version_repository is not None:
                         restored = recipe_version_repository.reset_to_default(
@@ -580,21 +682,21 @@ def build_chef_graph(
                 )
 
             model_content = response.candidates[0].content
-            followup_contents = [
-                *contents,
+            working_contents = [
+                *working_contents,
                 model_content,
                 types.Content(role="user", parts=function_response_parts),
             ]
-            followup_response = await active_client.aio.models.generate_content(
-                model=settings.gemini_text_model,
-                contents=followup_contents,
-                config=generation_config,
-            )
-            raw_reply = followup_response.text or ""
-        else:
-            raw_reply = response.text or ""
 
-        cleaned_reply = _clean_spoken_sinhala(raw_reply)
+        return {
+            "current_servings": updated_servings,
+            "pending_reply_text_si": raw_reply,
+            "ui_actions": ui_actions,
+        }
+
+    async def verify_reply(state: ChefState) -> dict:
+        active_client = genai_client or create_genai_client()
+        cleaned_reply = _clean_spoken_sinhala(state.get("pending_reply_text_si", ""))
         if contains_foreign_script(cleaned_reply):
             async def _invoke_reply_repair():
                 return await active_client.aio.models.generate_content(
@@ -612,16 +714,19 @@ def build_chef_graph(
             repaired_reply = await call_with_retry(_invoke_reply_repair)
             if getattr(repaired_reply, "text", None):
                 cleaned_reply = _clean_spoken_sinhala(repaired_reply.text)
+
+        if UNSAFE_CHEMICAL_PATTERN.search(cleaned_reply):
+            cleaned_reply = UNSAFE_REFUSAL_SI
+
+        chat_history = list(state.get("chat_history") or [])
+        user_label = (state.get("question_text") or "").strip() or "[Voice question]"
         updated_history = [
             *chat_history,
-            {"role": "user", "text": user_history_text},
+            {"role": "user", "text": user_label},
             {"role": "model", "text": cleaned_reply},
         ][-MAX_HISTORY_MESSAGES:]
-
         return {
-            "current_servings": updated_servings,
             "pending_reply_text_si": cleaned_reply,
-            "ui_actions": ui_actions,
             "chat_history": updated_history,
         }
 
@@ -637,16 +742,30 @@ def build_chef_graph(
             "reply_audio_url": reply_audio_url,
             "question_audio_bytes": None,
             "question_audio_mime_type": None,
+            "guardrail_reason": None,
             "recipe": {},
             "culinary_rules": {},
         }
 
     builder = StateGraph(ChefState)
     builder.add_node("load_context", load_context)
+    builder.add_node("guardrail_check", guardrail_check)
+    builder.add_node("refuse_reply", refuse_reply)
     builder.add_node("reason_and_act", reason_and_act)
+    builder.add_node("verify_reply", verify_reply)
     builder.add_node("speak_reply", speak_reply)
     builder.add_edge(START, "load_context")
-    builder.add_edge("load_context", "reason_and_act")
-    builder.add_edge("reason_and_act", "speak_reply")
+    builder.add_edge("load_context", "guardrail_check")
+    builder.add_conditional_edges(
+        "guardrail_check",
+        _route_after_guardrail,
+        {
+            "blocked": "refuse_reply",
+            "allow": "reason_and_act",
+        },
+    )
+    builder.add_edge("refuse_reply", "speak_reply")
+    builder.add_edge("reason_and_act", "verify_reply")
+    builder.add_edge("verify_reply", "speak_reply")
     builder.add_edge("speak_reply", END)
     return builder.compile(checkpointer=checkpointer)

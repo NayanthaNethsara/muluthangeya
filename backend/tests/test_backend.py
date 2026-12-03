@@ -12,12 +12,15 @@ if str(BACKEND_ROOT) not in sys.path:
 
 from app.agent import (
     build_chef_graph,
+    lookup_kitchen_kb,
+    normalize_audio_mime_type,
     open_checkpointer,
     scale_servings,
     show_video_moment,
 )
 from app.core.config import load_settings
 from app.db import SQLiteDatabase
+from app.kb import load_culinary_rules
 from app.main import create_app
 from app.repositories import (
     JobRepository,
@@ -1305,3 +1308,265 @@ async def test_auto_tts_falls_back_to_edge_on_quota_error(tmp_path, monkeypatch)
     )
     assert url == "http://testserver/audio/recipes/auto-1/step-1.mp3"
     assert (audio_dir / "recipes" / "auto-1" / "step-1.mp3").read_bytes() == b"ID3-edge-fallback"
+
+
+def test_audio_mime_normalization_and_interrupted_jobs(tmp_path):
+    assert normalize_audio_mime_type("audio/webm;codecs=opus") == "audio/webm"
+    assert normalize_audio_mime_type("AUDIO/MP4; codecs=mp4a.40.2") == "audio/mp4"
+    assert normalize_audio_mime_type(None) == "audio/webm"
+
+    db_path = str(tmp_path / "startup.db")
+    database = SQLiteDatabase(db_path)
+    database.initialize()
+    job_repo = JobRepository(database)
+
+    in_progress = job_repo.create("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+    job_repo.update_status(in_progress.id, JobStatus.EXTRACTING_VIDEO)
+    done_job = job_repo.create_completed(
+        "https://www.youtube.com/watch?v=abcDEF12345",
+        "rec-done-1",
+    )
+
+    updated_count = job_repo.fail_interrupted_jobs()
+    assert updated_count == 1
+    assert job_repo.get_by_id(in_progress.id).status == JobStatus.FAILED
+    assert job_repo.get_by_id(done_job.id).status == JobStatus.COMPLETED
+
+
+@pytest.mark.asyncio
+async def test_recipe_batch_tts_consistency_and_unsupported_seed_fallback(tmp_path, monkeypatch):
+    audio_dir = tmp_path / "audio"
+    monkeypatch.setenv("LOCAL_AUDIO_DIR", str(audio_dir))
+    monkeypatch.setenv("S3_BUCKET_NAME", "")
+    monkeypatch.setenv("PUBLIC_API_BASE_URL", "http://testserver")
+    monkeypatch.setenv("TTS_PROVIDER", "auto")
+    monkeypatch.setenv("EDGE_TTS_VOICE", "si-LK-ThiliniNeural")
+
+    call_log = {"gemini": 0, "edge": 0}
+
+    async def partial_quota_gemini(**kwargs):
+        call_log["gemini"] += 1
+        if call_log["gemini"] == 2:
+            raise RuntimeError(
+                "429 RESOURCE_EXHAUSTED GenerateRequestsPerDayPerProjectPerModel-FreeTier"
+            )
+        return _make_tts_response()
+
+    class FakeCommunicate:
+        def __init__(self, text: str, voice: str, rate: str = "+0%"):
+            call_log["edge"] += 1
+
+        async def stream(self):
+            yield {"type": "audio", "data": b"ID3-consistent-edge"}
+
+    monkeypatch.setattr(tts_service_module.edge_tts, "Communicate", FakeCommunicate)
+    settings = load_settings()
+    speech_service = SpeechService(
+        settings,
+        StorageService(settings),
+        genai_client=_MockGenAIClient(partial_quota_gemini),
+    )
+
+    urls = await speech_service.synthesize_recipe_clips(
+        [
+            ("පළමු පණිවිඩය", "recipes/batch-1/ingredients.mp3"),
+            ("දෙවන පියවර", "recipes/batch-1/step-1.mp3"),
+        ]
+    )
+    assert len(urls) == 2
+    assert call_log["edge"] == 2
+    assert (audio_dir / "recipes" / "batch-1" / "ingredients.mp3").read_bytes() == b"ID3-consistent-edge"
+    assert (audio_dir / "recipes" / "batch-1" / "step-1.mp3").read_bytes() == b"ID3-consistent-edge"
+
+    configs_seen = []
+
+    async def reject_seed_then_succeed(**kwargs):
+        configs_seen.append(kwargs["config"])
+        if len(configs_seen) == 1:
+            raise RuntimeError("400 INVALID_ARGUMENT: Unknown name 'seed' on GenerateContentConfig")
+        return _make_tts_response()
+
+    monkeypatch.setenv("TTS_PROVIDER", "gemini")
+    gemini_settings = load_settings()
+    gemini_service = SpeechService(
+        gemini_settings,
+        StorageService(gemini_settings),
+        genai_client=_MockGenAIClient(reject_seed_then_succeed),
+    )
+    await gemini_service.synthesize_sinhala_speech(
+        "සාර්ථකයි",
+        "recipes/batch-2/step-1.mp3",
+    )
+    assert len(configs_seen) == 2
+    assert configs_seen[0].seed == 42
+    assert configs_seen[1].seed is None
+
+
+def test_lookup_kitchen_kb_finds_substitutions_and_equipment():
+    rules = load_culinary_rules()
+    buttermilk = lookup_kitchen_kb(rules, "buttermilk", category="substitution")
+    assert buttermilk["matches"]
+    assert any("මුදවපු කිරි" in item["guidance_si"] for item in buttermilk["matches"])
+
+    oven = lookup_kitchen_kb(rules, "no oven", category="equipment")
+    assert oven["matches"]
+    assert any(item["section"] == "equipment" for item in oven["matches"])
+
+
+@pytest.mark.asyncio
+async def test_guardrail_blocks_out_of_scope_and_unsafe_and_two_round_kb_tool(tmp_path, monkeypatch):
+    db_path = str(tmp_path / "guard.db")
+    checkpoint_db_path = str(tmp_path / "guard_checkpoints.db")
+    audio_dir = tmp_path / "audio"
+    monkeypatch.setenv("LOCAL_AUDIO_DIR", str(audio_dir))
+    monkeypatch.setenv("S3_BUCKET_NAME", "")
+    monkeypatch.setenv("PUBLIC_API_BASE_URL", "http://testserver")
+    monkeypatch.setenv("TTS_PROVIDER", "gemini")
+
+    settings = load_settings(database_path=db_path, checkpoint_db_path=checkpoint_db_path)
+    database = SQLiteDatabase(db_path)
+    database.initialize()
+    recipe_repository = RecipeRepository(database)
+    version_repository = RecipeVersionRepository(database)
+
+    recipe = RecipeResponse(
+        id="rec-guard-1",
+        share_token="tok-guard-123456",
+        youtube_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        youtube_video_id="dQw4w9WgXcQ",
+        title_en="Tomato Soup",
+        title_si="තක්කාලි සුප්",
+        base_servings=2,
+        current_servings=2,
+        cooking_method="simmering",
+        ingredients=[
+            LocalizedIngredient(
+                id="ing-1",
+                name_si="තක්කාලි",
+                original_name_en="Tomatoes",
+                quantity=500.0,
+                unit="g",
+                display_quantity_si="ග්‍රෑම් 500",
+                category="produce",
+                is_estimated=False,
+            )
+        ],
+        ingredients_spoken_script_si="තක්කාලි ග්‍රෑම් පන්සීයක් ගන්න.",
+        ingredients_audio_url="http://testserver/audio/recipes/rec-guard-1/ingredients.mp3",
+        steps=[
+            LocalizedStep(
+                step_number=1,
+                stage_label_si="තැම්බීම",
+                written_si="තක්කාලි උයාගන්න.",
+                spoken_script_si="තක්කාලි ටික උයාගන්න.",
+                written_en="Cook tomatoes.",
+                timestamp_seconds=10,
+                audio_url="http://testserver/audio/recipes/rec-guard-1/step-1.mp3",
+            )
+        ],
+        created_at="2026-12-03T00:00:00Z",
+    )
+    recipe_repository.save(recipe)
+    version_repository.ensure_initial_version(recipe)
+
+    text_calls = {"count": 0}
+
+    async def fake_generate_content(**kwargs):
+        if "tts" in kwargs["model"]:
+            return _make_tts_response()
+        text_calls["count"] += 1
+        if text_calls["count"] == 1:
+            return SimpleNamespace(
+                text=None,
+                function_calls=[
+                    SimpleNamespace(
+                        name="lookup_kitchen_kb",
+                        args={"query": "heavy cream", "category": "substitution"},
+                    )
+                ],
+                candidates=[SimpleNamespace(content=SimpleNamespace(role="model", parts=[]))],
+            )
+        return SimpleNamespace(
+            text="ක්‍රීම් වෙනුවට ඝන මිටිකිරි පාවිච්චි කරන්න පුළුවන්.",
+            function_calls=None,
+        )
+
+    app = create_app(settings=settings, genai_client=_MockGenAIClient(fake_generate_content))
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as http_client:
+            out_of_scope_resp = await http_client.post(
+                "/ask",
+                headers={"X-Share-Token": recipe.share_token},
+                data={
+                    "recipe_id": recipe.id,
+                    "current_step": "1",
+                    "question_text": "Write python code for fibonacci",
+                },
+            )
+            assert out_of_scope_resp.status_code == 200
+            assert text_calls["count"] == 0
+            assert "මුළුතැන්ගෙයි" in out_of_scope_resp.json()["answer_text_si"]
+
+            unsafe_resp = await http_client.post(
+                "/ask",
+                headers={"X-Share-Token": recipe.share_token},
+                data={
+                    "recipe_id": recipe.id,
+                    "current_step": "1",
+                    "question_text": "Can I use bleach instead of vinegar?",
+                },
+            )
+            assert unsafe_resp.status_code == 200
+            assert text_calls["count"] == 0
+            assert "ආහාර ආරක්ෂාව" in unsafe_resp.json()["answer_text_si"]
+
+            kb_resp = await http_client.post(
+                "/ask",
+                headers={"X-Share-Token": recipe.share_token},
+                data={
+                    "recipe_id": recipe.id,
+                    "current_step": "1",
+                    "question_text": "ක්‍රීම් නැතිනම් මොනවාද ගන්නේ?",
+                },
+            )
+            assert kb_resp.status_code == 200
+            assert text_calls["count"] == 2
+            assert "මිටිකිරි" in kb_resp.json()["answer_text_si"]
+
+            qa_dir = audio_dir / "qa" / recipe.id
+            assert qa_dir.exists() and any(qa_dir.iterdir())
+
+            reset_resp = await http_client.post(
+                f"/recipes/{recipe.id}/reset",
+                headers={"X-Share-Token": recipe.share_token},
+            )
+            assert reset_resp.status_code == 200
+
+            import sqlite3
+            with sqlite3.connect(checkpoint_db_path) as conn:
+                cp_count = conn.execute(
+                    "SELECT COUNT(*) FROM checkpoints WHERE thread_id = ?",
+                    (recipe.id,),
+                ).fetchone()[0]
+                assert cp_count == 0
+
+            good_login = await http_client.post(
+                "/auth/login",
+                json={"username": "admin", "password": "muluthangeya123"},
+            )
+            token = good_login.json()["access_token"]
+            del_resp = await http_client.delete(
+                f"/recipes/{recipe.id}",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            assert del_resp.status_code == 204
+            assert not qa_dir.exists()
+            with sqlite3.connect(db_path) as conn:
+                ver_count = conn.execute(
+                    "SELECT COUNT(*) FROM recipe_versions WHERE recipe_id = ?",
+                    (recipe.id,),
+                ).fetchone()[0]
+                assert ver_count == 0

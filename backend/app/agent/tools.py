@@ -1,6 +1,10 @@
+import re
+
 from google.genai import types
 
 from app.schemas import build_youtube_timestamp_url
+
+TOKEN_PATTERN = re.compile(r"[a-z0-9\u0D80-\u0DFF]+", re.IGNORECASE)
 
 UNIT_LABELS_SI = {
     "g": "ග්‍රෑම්",
@@ -90,8 +94,119 @@ def show_video_moment(
     }
 
 
+def lookup_kitchen_kb(
+    culinary_rules: dict,
+    query: str,
+    category: str = "all",
+) -> dict:
+    normalized_query = (query or "").strip().lower()
+    normalized_category = (category or "all").strip().lower()
+    query_tokens = {
+        token for token in TOKEN_PATTERN.findall(normalized_query) if len(token) >= 2
+    }
+
+    matches: list[dict[str, str]] = []
+
+    def _score_text(candidate_text: str) -> int:
+        lowered = candidate_text.lower()
+        if normalized_query and normalized_query in lowered:
+            return 100
+        if not query_tokens:
+            return 0
+        candidate_tokens = set(TOKEN_PATTERN.findall(lowered))
+        overlap = len(query_tokens & candidate_tokens)
+        substring_hits = sum(1 for tok in query_tokens if tok in lowered)
+        return overlap * 10 + substring_hits * 3
+
+    def _collect_mapping(section_name: str, items: dict) -> None:
+        scored: list[tuple[int, str, str]] = []
+        for key, value in items.items():
+            score = _score_text(f"{key} {value}")
+            if score > 0:
+                scored.append((score, str(key), str(value)))
+        scored.sort(key=lambda entry: entry[0], reverse=True)
+        for _, key, value in scored[:6]:
+            matches.append(
+                {
+                    "section": section_name,
+                    "item": key,
+                    "guidance_si": value,
+                }
+            )
+
+    if normalized_category in ("all", "substitution"):
+        _collect_mapping(
+            "substitution",
+            culinary_rules.get("ingredient_substitutions", {}),
+        )
+    if normalized_category in ("all", "equipment"):
+        _collect_mapping(
+            "equipment",
+            culinary_rules.get("equipment_alternatives", {}),
+        )
+    if normalized_category in ("all", "unit"):
+        _collect_mapping(
+            "unit",
+            culinary_rules.get("unit_conversions", {}),
+        )
+
+    safety_rules = [
+        str(rule) for rule in culinary_rules.get("food_safety_rules", [])
+    ]
+    matched_safety = [
+        rule for rule in safety_rules if _score_text(rule) > 0
+    ]
+    if normalized_category == "safety":
+        for rule in (matched_safety or safety_rules)[:4]:
+            matches.append(
+                {
+                    "section": "safety",
+                    "item": "food_safety",
+                    "guidance_si": rule,
+                }
+            )
+
+    matches = matches[:6]
+    if not matches:
+        return {
+            "matches": [],
+            "safety_reminders": (matched_safety or safety_rules[:2])[:3],
+            "note": (
+                "No exact KB match; provide a safe, practical Sri Lankan home-kitchen "
+                "alternative that preserves food safety and clearly warns about allergens or doneness."
+            ),
+        }
+
+    return {
+        "matches": matches,
+        "safety_reminders": matched_safety[:3],
+    }
+
+
 CHEF_ASSISTANT_TOOLS = types.Tool(
     function_declarations=[
+        types.FunctionDeclaration(
+            name="lookup_kitchen_kb",
+            description=(
+                "Search the Sri Lankan kitchen knowledge base for ingredient substitutes, "
+                "kitchen equipment alternatives (e.g., cooking without an oven or blender), "
+                "metric unit conversions, and food-safety rules."
+            ),
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "query": types.Schema(
+                        type=types.Type.STRING,
+                        description="Ingredient, tool, or safety topic in English or Sinhala (e.g., 'buttermilk', 'no oven', 'cumin', 'raw egg').",
+                    ),
+                    "category": types.Schema(
+                        type=types.Type.STRING,
+                        description="Filter category: 'substitution', 'equipment', 'safety', 'unit', or 'all'.",
+                    ),
+                },
+                required=["query"],
+            ),
+        ),
         types.FunctionDeclaration(
             name="scale_servings",
             description=(

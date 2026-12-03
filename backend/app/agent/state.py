@@ -11,6 +11,8 @@ class ChefState(TypedDict, total=False):
     recipe: dict
     culinary_rules: dict
     chat_history: list[dict[str, str]]
+    guardrail_status: str
+    guardrail_reason: str | None
     pending_reply_text_si: str
     final_reply_text_si: str
     reply_audio_url: str
