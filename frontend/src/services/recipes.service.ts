@@ -26,6 +26,21 @@ export async function fetchRecipe(
   );
 }
 
+export async function resetRecipeToDefault(
+  recipeId: string,
+  shareToken: string
+): Promise<RecipeResponse> {
+  return requestJson<RecipeResponse>(
+    `/recipes/${encodeURIComponent(recipeId)}/reset`,
+    {
+      method: "POST",
+      headers: {
+        "X-Share-Token": shareToken,
+      },
+    }
+  );
+}
+
 export async function deleteRecipe(recipeId: string): Promise<void> {
   await requestNoContent(
     `/recipes/${encodeURIComponent(recipeId)}`,

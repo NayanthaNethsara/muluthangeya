@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { fetchYouTubeVideoMetadata } from "@/lib/youtube";
-import { fetchRecipe } from "@/services/recipes.service";
+import { fetchRecipe, resetRecipeToDefault } from "@/services/recipes.service";
 import { LocalizedIngredient, LocalizedStep, RecipeResponse } from "@/types";
 
 function readSessionHomeownerNote(recipeId: string): string | null {
@@ -24,8 +24,11 @@ export function useChefGuide(recipeId: string, shareToken: string) {
     LocalizedIngredient[]
   >([]);
   const [displayedSteps, setDisplayedSteps] = useState<LocalizedStep[]>([]);
+  const [ingredientsAudioUrl, setIngredientsAudioUrl] = useState<string>("");
   const [currentServings, setCurrentServings] = useState<number>(4);
   const [appliedChanges, setAppliedChanges] = useState<string[]>([]);
+  const [isModified, setIsModified] = useState(false);
+  const [isResetting, setIsResetting] = useState(false);
 
   const [selectedTrack, setSelectedTrack] = useState<"ingredients" | number>(1);
   const [playTrigger, setPlayTrigger] = useState(0);
@@ -60,11 +63,16 @@ export function useChefGuide(recipeId: string, shareToken: string) {
         const sortedSteps = [...loaded.steps].sort(
           (a, b) => a.step_number - b.step_number
         );
+        const loadedChanges = loaded.applied_changes ?? [];
         setRecipe(loaded);
         setDisplayedIngredients(loaded.ingredients);
         setDisplayedSteps(sortedSteps);
-        setCurrentServings(loaded.base_servings);
-        setAppliedChanges(loaded.applied_changes ?? []);
+        setIngredientsAudioUrl(loaded.ingredients_audio_url);
+        setCurrentServings(loaded.current_servings ?? loaded.base_servings);
+        setAppliedChanges(loadedChanges);
+        setIsModified(
+          Boolean(loaded.is_modified || loadedChanges.length > 0)
+        );
         setHomeownerNote(
           loaded.homeowner_note ?? readSessionHomeownerNote(recipeId)
         );
@@ -112,13 +120,29 @@ export function useChefGuide(recipeId: string, shareToken: string) {
   }, []);
 
   const handleScaleServings = useCallback(
-    (targetServings: number, ingredients: LocalizedIngredient[]) => {
+    (
+      targetServings: number,
+      ingredients: LocalizedIngredient[],
+      options?: {
+        ingredientsAudioUrl?: string | null;
+        appliedChanges?: string[] | null;
+        isModified?: boolean | null;
+      }
+    ) => {
       setCurrentServings(targetServings);
       setDisplayedIngredients(ingredients);
-      setAppliedChanges((prev) => {
-        const filtered = prev.filter((item) => !item.includes("දෙනෙකුට"));
-        return [...filtered, `${targetServings} දෙනෙකුට`];
-      });
+      if (options?.ingredientsAudioUrl) {
+        setIngredientsAudioUrl(options.ingredientsAudioUrl);
+      }
+      if (options?.appliedChanges) {
+        setAppliedChanges(options.appliedChanges);
+      } else {
+        setAppliedChanges((prev) => {
+          const filtered = prev.filter((item) => !item.includes("දෙනෙකුට"));
+          return [...filtered, `${targetServings} දෙනෙකුට`];
+        });
+      }
+      setIsModified(options?.isModified ?? true);
     },
     []
   );
@@ -127,8 +151,11 @@ export function useChefGuide(recipeId: string, shareToken: string) {
     (update: {
       ingredients?: LocalizedIngredient[] | null;
       steps?: LocalizedStep[] | null;
+      ingredientsAudioUrl?: string | null;
       homeownerNote?: string | null;
       appliedChangeLabel?: string | null;
+      appliedChanges?: string[] | null;
+      isModified?: boolean | null;
     }) => {
       if (update.ingredients) {
         setDisplayedIngredients(update.ingredients);
@@ -139,31 +166,79 @@ export function useChefGuide(recipeId: string, shareToken: string) {
         );
         setDisplayedSteps(sorted);
       }
+      if (update.ingredientsAudioUrl) {
+        setIngredientsAudioUrl(update.ingredientsAudioUrl);
+      }
       if (update.homeownerNote !== undefined) {
         setHomeownerNote(update.homeownerNote);
       }
-      if (update.appliedChangeLabel) {
+      if (update.appliedChanges) {
+        setAppliedChanges(update.appliedChanges);
+      } else if (update.appliedChangeLabel) {
         appendAppliedChange(update.appliedChangeLabel);
       }
+      setIsModified(update.isModified ?? true);
     },
     [appendAppliedChange]
   );
 
-  const handleResetChanges = useCallback(() => {
-    if (!recipe) {
+  const handleApplyRestoredRecipe = useCallback(
+    (restored: {
+      targetServings?: number | null;
+      ingredients?: LocalizedIngredient[] | null;
+      steps?: LocalizedStep[] | null;
+      ingredientsAudioUrl?: string | null;
+      homeownerNote?: string | null;
+    }) => {
+      if (restored.ingredients) {
+        setDisplayedIngredients(restored.ingredients);
+      }
+      if (restored.steps) {
+        const sorted = [...restored.steps].sort(
+          (a, b) => a.step_number - b.step_number
+        );
+        setDisplayedSteps(sorted);
+      }
+      if (restored.ingredientsAudioUrl) {
+        setIngredientsAudioUrl(restored.ingredientsAudioUrl);
+      }
+      if (typeof restored.targetServings === "number") {
+        setCurrentServings(restored.targetServings);
+      }
+      if (restored.homeownerNote !== undefined) {
+        setHomeownerNote(restored.homeownerNote);
+      }
+      setAppliedChanges([]);
+      setIsModified(false);
+    },
+    []
+  );
+
+  const handleResetChanges = useCallback(async () => {
+    if (!recipe || isResetting) {
       return;
     }
-    const sortedSteps = [...recipe.steps].sort(
-      (a, b) => a.step_number - b.step_number
-    );
-    setCurrentServings(recipe.base_servings);
-    setDisplayedIngredients(recipe.ingredients);
-    setDisplayedSteps(sortedSteps);
-    setHomeownerNote(
-      recipe.homeowner_note ?? readSessionHomeownerNote(recipe.id)
-    );
-    setAppliedChanges([]);
-  }, [recipe]);
+    const token = recipe.share_token || shareToken;
+    setIsResetting(true);
+    try {
+      const restored = await resetRecipeToDefault(recipe.id, token);
+      const sortedSteps = [...restored.steps].sort(
+        (a, b) => a.step_number - b.step_number
+      );
+      setRecipe(restored);
+      setCurrentServings(restored.current_servings ?? restored.base_servings);
+      setDisplayedIngredients(restored.ingredients);
+      setDisplayedSteps(sortedSteps);
+      setIngredientsAudioUrl(restored.ingredients_audio_url);
+      setHomeownerNote(
+        restored.homeowner_note ?? readSessionHomeownerNote(restored.id)
+      );
+      setAppliedChanges(restored.applied_changes ?? []);
+      setIsModified(Boolean(restored.is_modified));
+    } finally {
+      setIsResetting(false);
+    }
+  }, [isResetting, recipe, shareToken]);
 
   const handleSeekVideoOnly = useCallback((timestampSeconds: number) => {
     setVideoStartSeconds(timestampSeconds);
@@ -221,7 +296,7 @@ export function useChefGuide(recipeId: string, shareToken: string) {
 
   const activeAudioUrl = activeStepObj
     ? activeStepObj.audio_url
-    : (recipe?.ingredients_audio_url ?? "");
+    : ingredientsAudioUrl;
 
   const activeAudioTitle = "සිංහල හඬ · Listen";
 
@@ -280,6 +355,8 @@ export function useChefGuide(recipeId: string, shareToken: string) {
     displayedSteps,
     currentServings,
     appliedChanges,
+    isModified,
+    isResetting,
     selectedTrack,
     playTrigger,
     isMainPlaying,
@@ -307,6 +384,7 @@ export function useChefGuide(recipeId: string, shareToken: string) {
     handleActivatePlayer,
     handleScaleServings,
     handleUpdateRecipe,
+    handleApplyRestoredRecipe,
     handleResetChanges,
     handleSeekVideoOnly,
     handleStepSeekVideo,

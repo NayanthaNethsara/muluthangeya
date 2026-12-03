@@ -40,6 +40,8 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
     displayedSteps,
     currentServings,
     appliedChanges,
+    isModified,
+    isResetting,
     selectedTrack,
     playTrigger,
     isMainPlaying,
@@ -64,6 +66,7 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
     handleActivatePlayer,
     handleScaleServings,
     handleUpdateRecipe,
+    handleApplyRestoredRecipe,
     handleResetChanges,
     handleSeekVideoOnly,
     handleStepSeekVideo,
@@ -85,6 +88,7 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
     currentServings,
     onScaleServings: handleScaleServings,
     onUpdateRecipe: handleUpdateRecipe,
+    onApplyRestoredRecipe: handleApplyRestoredRecipe,
     onResetChanges: handleResetChanges,
   });
 
@@ -276,7 +280,7 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
             </p>
           )}
 
-          {hasAppliedChanges && (
+          {(hasAppliedChanges || isModified) && (
             <div className="flex flex-wrap items-center gap-1.5 pt-1">
               {appliedChanges.map((badge, idx) => (
                 <span
@@ -288,11 +292,14 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
               ))}
               <button
                 type="button"
-                onClick={handleResetChanges}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-surface-elevated px-2.5 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover"
+                disabled={isResetting}
+                onClick={() => void handleResetChanges()}
+                className="font-sinhala inline-flex cursor-pointer items-center gap-1 rounded-full bg-surface-elevated px-2.5 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover disabled:cursor-wait disabled:opacity-60"
               >
                 <RotateCcw className="h-3 w-3" />
-                <span>Reset</span>
+                <span>
+                  {isResetting ? "පත් කරමින්..." : "මුල් වට්ටෝරුවට · Original"}
+                </span>
               </button>
             </div>
           )}
@@ -574,7 +581,10 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
         chat={chat}
         isOpen={isAiChatOpen}
         activePlayerId={activePlayerId}
-        activeChangeCount={appliedChanges.length}
+        activeChangeCount={
+          appliedChanges.length > 0 ? appliedChanges.length : isModified ? 1 : 0
+        }
+        isResetting={isResetting}
         onOpenChange={setIsAiChatOpen}
         onActivatePlayer={handleActivatePlayer}
         onSeekVideo={handleSeekVideoOnly}

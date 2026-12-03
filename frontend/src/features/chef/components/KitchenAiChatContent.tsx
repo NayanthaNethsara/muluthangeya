@@ -22,6 +22,7 @@ interface KitchenAiChatContentProps {
   titleId: string;
   activePlayerId: string | null;
   activeChangeCount: number;
+  isResetting: boolean;
   onActivatePlayer: (playerId: string) => void;
   onSeekVideo: (timestampSeconds: number) => void;
   onClose: () => void;
@@ -32,6 +33,7 @@ export function KitchenAiChatContent({
   titleId,
   activePlayerId,
   activeChangeCount,
+  isResetting,
   onActivatePlayer,
   onSeekVideo,
   onClose,
@@ -91,12 +93,13 @@ export function KitchenAiChatContent({
         {activeChangeCount > 0 && (
           <button
             type="button"
-            onClick={handleResetOriginal}
+            disabled={isResetting}
+            onClick={() => void handleResetOriginal()}
             title="Restore original recipe"
-            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-surface-elevated px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover"
+            className="font-sinhala inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-surface-elevated px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover disabled:cursor-wait disabled:opacity-60"
           >
             <RotateCcw className="h-3 w-3" />
-            <span>Reset</span>
+            <span>{isResetting ? "පත් කරමින්..." : "මුල් පිටපත"}</span>
           </button>
         )}
       </div>

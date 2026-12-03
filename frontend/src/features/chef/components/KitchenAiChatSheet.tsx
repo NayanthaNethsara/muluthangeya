@@ -14,6 +14,7 @@ interface KitchenAiChatSheetProps {
   isOpen: boolean;
   activePlayerId: string | null;
   activeChangeCount: number;
+  isResetting: boolean;
   onOpenChange: (open: boolean) => void;
   onActivatePlayer: (playerId: string) => void;
   onSeekVideo: (timestampSeconds: number) => void;
@@ -24,6 +25,7 @@ export function KitchenAiChatSheet({
   isOpen,
   activePlayerId,
   activeChangeCount,
+  isResetting,
   onOpenChange,
   onActivatePlayer,
   onSeekVideo,
@@ -116,6 +118,7 @@ export function KitchenAiChatSheet({
             titleId={titleId}
             activePlayerId={activePlayerId}
             activeChangeCount={activeChangeCount}
+            isResetting={isResetting}
             onActivatePlayer={onActivatePlayer}
             onSeekVideo={onSeekVideo}
             onClose={requestClose}

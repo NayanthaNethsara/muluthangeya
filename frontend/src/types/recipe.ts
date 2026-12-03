@@ -85,5 +85,8 @@ export interface RecipeResponse {
   channel_name?: string | null;
   summary_si?: string | null;
   homeowner_note?: string | null;
+  current_servings?: number | null;
   applied_changes?: string[];
+  is_modified?: boolean;
+  active_version?: number;
 }

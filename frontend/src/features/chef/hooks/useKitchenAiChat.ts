@@ -89,15 +89,30 @@ interface UseKitchenAiChatOptions {
   currentServings: number;
   onScaleServings: (
     targetServings: number,
-    ingredients: LocalizedIngredient[]
+    ingredients: LocalizedIngredient[],
+    options?: {
+      ingredientsAudioUrl?: string | null;
+      appliedChanges?: string[] | null;
+      isModified?: boolean | null;
+    }
   ) => void;
   onUpdateRecipe: (update: {
     ingredients?: LocalizedIngredient[] | null;
     steps?: LocalizedStep[] | null;
+    ingredientsAudioUrl?: string | null;
     homeownerNote?: string | null;
     appliedChangeLabel?: string | null;
+    appliedChanges?: string[] | null;
+    isModified?: boolean | null;
   }) => void;
-  onResetChanges: () => void;
+  onApplyRestoredRecipe: (restored: {
+    targetServings?: number | null;
+    ingredients?: LocalizedIngredient[] | null;
+    steps?: LocalizedStep[] | null;
+    ingredientsAudioUrl?: string | null;
+    homeownerNote?: string | null;
+  }) => void;
+  onResetChanges: () => Promise<void>;
 }
 
 export function useKitchenAiChat({
@@ -107,6 +122,7 @@ export function useKitchenAiChat({
   currentServings,
   onScaleServings,
   onUpdateRecipe,
+  onApplyRestoredRecipe,
   onResetChanges,
 }: UseKitchenAiChatOptions) {
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -176,20 +192,41 @@ export function useKitchenAiChat({
             action.target_servings &&
             action.ingredients
           ) {
-            onScaleServings(action.target_servings, action.ingredients);
+            onScaleServings(action.target_servings, action.ingredients, {
+              ingredientsAudioUrl: action.ingredients_audio_url,
+              appliedChanges: action.applied_changes,
+              isModified: action.is_modified,
+            });
             resolvedChangeLabel =
-              resolvedChangeLabel || `${action.target_servings} දෙනෙකුට`;
+              resolvedChangeLabel ||
+              action.applied_change_label ||
+              `${action.target_servings} දෙනෙකුට`;
           } else if (action.type === "update_recipe") {
             onUpdateRecipe({
               ingredients: action.ingredients,
               steps: action.steps,
+              ingredientsAudioUrl: action.ingredients_audio_url,
               homeownerNote: action.homeowner_note,
               appliedChangeLabel: action.applied_change_label,
+              appliedChanges: action.applied_changes,
+              isModified: action.is_modified,
             });
             resolvedChangeLabel =
               resolvedChangeLabel ||
               action.applied_change_label ||
               "පිටුව යාවත්කාලීන කළා";
+          } else if (action.type === "reset_recipe") {
+            onApplyRestoredRecipe({
+              targetServings: action.target_servings,
+              ingredients: action.ingredients,
+              steps: action.steps,
+              ingredientsAudioUrl: action.ingredients_audio_url,
+              homeownerNote: action.homeowner_note,
+            });
+            resolvedChangeLabel =
+              resolvedChangeLabel ||
+              action.applied_change_label ||
+              "මුල් වට්ටෝරුවට";
           } else if (
             action.type === "show_video_moment" &&
             typeof action.timestamp_seconds === "number"
@@ -230,6 +267,7 @@ export function useKitchenAiChat({
       currentServings,
       currentStep,
       isThinking,
+      onApplyRestoredRecipe,
       onScaleServings,
       onUpdateRecipe,
       recipeId,
@@ -339,22 +377,31 @@ export function useKitchenAiChat({
     }
   }
 
-  function handleResetOriginal() {
-    onResetChanges();
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `reset-${Date.now()}`,
-        role: "assistant",
-        textSi: "වට්ටෝරුව සහ අමුද්‍රව්‍ය මුල් තත්ත්වයට පත් කරන ලදී.",
-        textEn: "Restored original recipe servings and ingredients.",
-        appliedChangeLabel: "මුල් පිටපත · Reset to Original",
-        timestamp: new Date().toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-      },
-    ]);
+  async function handleResetOriginal() {
+    setErrorMessage(null);
+    try {
+      await onResetChanges();
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `reset-${Date.now()}`,
+          role: "assistant",
+          textSi: "වට්ටෝරුව සහ හඬ උපදෙස් මුල් තත්ත්වයට පත් කරන ලදී.",
+          textEn: "Restored original recipe servings, steps, and audio.",
+          appliedChangeLabel: "මුල් වට්ටෝරුව · Original",
+          timestamp: new Date().toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        },
+      ]);
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "මුල් වට්ටෝරුවට ආපසු යාමේදී දෝෂයක් ඇතිවිය."
+      );
+    }
   }
 
   return {
