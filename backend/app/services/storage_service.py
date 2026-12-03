@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import re
 import shutil
 
@@ -6,6 +7,7 @@ import boto3
 
 from app.core.config import Settings
 
+logger = logging.getLogger(__name__)
 RATE_PATTERN = re.compile(r"rate=(\d+)")
 
 
@@ -89,6 +91,22 @@ def _put_object_s3(
     )
 
 
+def _delete_s3_prefix(bucket_name: str, region: str, prefix: str) -> None:
+    s3_client = boto3.client("s3", region_name=region)
+    paginator = s3_client.get_paginator("list_objects_v2")
+    for page in paginator.paginate(Bucket=bucket_name, Prefix=prefix):
+        objects = [
+            {"Key": item["Key"]}
+            for item in page.get("Contents", [])
+            if item.get("Key")
+        ]
+        if objects:
+            s3_client.delete_objects(
+                Bucket=bucket_name,
+                Delete={"Objects": objects, "Quiet": True},
+            )
+
+
 class StorageService:
     """Handles MP3 encoding, local disk persistence, and optional S3 uploads."""
 
@@ -123,10 +141,30 @@ class StorageService:
         await asyncio.to_thread(target_path.write_bytes, mp3_bytes)
         return f"{self._settings.public_api_base_url}/audio/{normalized_key}"
 
-    def delete_local_recipe_audio(self, recipe_id: str) -> None:
-        recipes_root = (self._settings.local_audio_dir / "recipes").resolve()
-        target_dir = (recipes_root / recipe_id).resolve()
-        if not target_dir.is_relative_to(recipes_root) or target_dir == recipes_root:
+    def _delete_local_prefix_dir(self, folder_name: str, recipe_id: str) -> None:
+        base_root = (self._settings.local_audio_dir / folder_name).resolve()
+        target_dir = (base_root / recipe_id).resolve()
+        if not target_dir.is_relative_to(base_root) or target_dir == base_root:
             return
         if target_dir.exists():
             shutil.rmtree(target_dir, ignore_errors=True)
+
+    def delete_recipe_audio(self, recipe_id: str) -> None:
+        for folder_name in ("recipes", "qa"):
+            self._delete_local_prefix_dir(folder_name, recipe_id)
+
+        if self._settings.s3_bucket_name:
+            for prefix in (f"recipes/{recipe_id}/", f"qa/{recipe_id}/"):
+                try:
+                    _delete_s3_prefix(
+                        self._settings.s3_bucket_name,
+                        self._settings.aws_region,
+                        prefix,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Failed deleting S3 prefix %s for recipe %s: %s",
+                        prefix,
+                        recipe_id,
+                        str(exc)[:140],
+                    )

@@ -255,3 +255,9 @@ class RecipeVersionRepository:
             (recipe_id,),
         )
         return _row_to_version(row) if row is not None else None
+
+    def delete_by_recipe_id(self, recipe_id: str) -> int:
+        return self._database.execute(
+            "DELETE FROM recipe_versions WHERE recipe_id = ?",
+            (recipe_id,),
+        )

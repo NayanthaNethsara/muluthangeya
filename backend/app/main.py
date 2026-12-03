@@ -59,6 +59,7 @@ def create_app(
         recipe_repository=recipe_repository,
         storage_service=storage_service,
         recipe_version_repository=recipe_version_repository,
+        checkpoint_db_path=resolved_settings.checkpoint_db_path,
     )
     assistant_service = AssistantService(
         recipe_repository=recipe_repository,
@@ -68,6 +69,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         database.initialize()
+        job_repository.fail_interrupted_jobs()
         storage_service.ensure_local_audio_dir()
         async with open_checkpointer(resolved_settings.checkpoint_db_path) as checkpointer:
             application.state.chef_graph = build_chef_graph(

@@ -33,6 +33,11 @@ SENTENCE_SPLIT_PATTERN = re.compile(r"(?<=[.!?।])\s+")
 MARKDOWN_PREFIX_PATTERN = re.compile(r"^\s*([-*+•]|\d+\.)\s+", re.MULTILINE)
 
 
+def normalize_audio_mime_type(mime_type: str | None) -> str:
+    base_mime = (mime_type or "").split(";", 1)[0].strip().lower()
+    return base_mime or "audio/webm"
+
+
 class ModifiedStepPayload(BaseModel):
     step_number: int
     stage_label_si: str = ""
@@ -162,7 +167,7 @@ def _build_conversation_contents(
     history_user_label = (question_text or "").strip()
 
     if question_audio_bytes:
-        mime_type = question_audio_mime_type or "audio/webm"
+        mime_type = normalize_audio_mime_type(question_audio_mime_type)
         current_parts.append(
             types.Part.from_bytes(data=question_audio_bytes, mime_type=mime_type)
         )

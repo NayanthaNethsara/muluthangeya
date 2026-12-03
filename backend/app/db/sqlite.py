@@ -6,6 +6,29 @@ from pathlib import Path
 from typing import Any
 
 
+CHECKPOINT_TABLES = ("checkpoints", "writes", "checkpoint_blobs", "checkpoint_writes")
+
+
+def clear_thread_checkpoints(checkpoint_db_path: str, thread_id: str) -> None:
+    db_path = Path(checkpoint_db_path)
+    if not db_path.is_file():
+        return
+    with sqlite3.connect(db_path, timeout=5.0) as connection:
+        existing_tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        }
+        for table_name in CHECKPOINT_TABLES:
+            if table_name in existing_tables:
+                connection.execute(
+                    f"DELETE FROM {table_name} WHERE thread_id = ?",
+                    (thread_id,),
+                )
+        connection.commit()
+
+
 def _ensure_column(
     connection: sqlite3.Connection,
     table_name: str,

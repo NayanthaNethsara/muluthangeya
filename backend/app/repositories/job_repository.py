@@ -87,6 +87,31 @@ class JobRepository:
             (status.value, recipe_id, error_message, now, job_id),
         )
 
+    def fail_interrupted_jobs(self) -> int:
+        now = _utc_now_iso()
+        in_progress_statuses = (
+            JobStatus.PENDING.value,
+            JobStatus.EXTRACTING_VIDEO.value,
+            JobStatus.LOCALIZING_RECIPE.value,
+            JobStatus.GENERATING_AUDIO.value,
+        )
+        placeholders = ", ".join("?" for _ in in_progress_statuses)
+        return self._database.execute(
+            f"""
+            UPDATE jobs
+            SET status = ?,
+                error_message = ?,
+                updated_at = ?
+            WHERE status IN ({placeholders})
+            """,
+            (
+                JobStatus.FAILED.value,
+                "Server restarted while processing this video. Please submit the link again.",
+                now,
+                *in_progress_statuses,
+            ),
+        )
+
     def get_by_id(self, job_id: str) -> JobResponse | None:
         row = self._database.fetch_one(
             """

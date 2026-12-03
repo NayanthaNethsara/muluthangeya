@@ -66,6 +66,15 @@ def is_transient_error(exc: Exception) -> bool:
     )
 
 
+def is_unsupported_config_error(exc: Exception) -> bool:
+    message = str(exc)
+    has_bad_request = "400" in message or "INVALID_ARGUMENT" in message
+    mentions_param = any(
+        token in message.lower() for token in ("seed", "temperature", "unknown name")
+    )
+    return has_bad_request and mentions_param
+
+
 async def call_with_retry(
     operation: Callable[[], Awaitable[T]],
     max_attempts: int = 3,
@@ -134,36 +143,93 @@ class SpeechService:
 
     async def _synthesize_with_gemini_tts(self, spoken_script_si: str) -> bytes:
         active_client = self._get_client()
+        contents = types.Content(
+            role="user",
+            parts=[
+                types.Part(
+                    text=spoken_script_si,
+                    speech_metadata=types.SpeechMetadata(style=GEMINI_TTS_STYLE),
+                )
+            ],
+        )
+        speech_config = types.SpeechConfig(
+            voice_config=types.VoiceConfig(
+                prebuilt_voice_config=types.PrebuiltVoiceConfig(
+                    voice_name=self._settings.gemini_tts_voice,
+                )
+            )
+        )
 
-        async def _invoke_gemini_tts():
+        async def _invoke_gemini_tts(include_determinism: bool = True):
+            config_kwargs: dict[str, Any] = {
+                "response_modalities": ["AUDIO"],
+                "speech_config": speech_config,
+            }
+            if include_determinism:
+                config_kwargs["seed"] = GEMINI_TTS_SEED
+                config_kwargs["temperature"] = GEMINI_TTS_TEMPERATURE
             return await active_client.aio.models.generate_content(
                 model=self._settings.gemini_tts_model,
-                contents=types.Content(
-                    role="user",
-                    parts=[
-                        types.Part(
-                            text=spoken_script_si,
-                            speech_metadata=types.SpeechMetadata(style=GEMINI_TTS_STYLE),
-                        )
-                    ],
-                ),
-                config=types.GenerateContentConfig(
-                    response_modalities=["AUDIO"],
-                    seed=GEMINI_TTS_SEED,
-                    temperature=GEMINI_TTS_TEMPERATURE,
-                    speech_config=types.SpeechConfig(
-                        voice_config=types.VoiceConfig(
-                            prebuilt_voice_config=types.PrebuiltVoiceConfig(
-                                voice_name=self._settings.gemini_tts_voice,
-                            )
-                        )
-                    ),
-                ),
+                contents=contents,
+                config=types.GenerateContentConfig(**config_kwargs),
             )
 
-        tts_response = await call_with_retry(_invoke_gemini_tts)
+        try:
+            tts_response = await call_with_retry(lambda: _invoke_gemini_tts(True))
+        except Exception as exc:
+            if not is_unsupported_config_error(exc):
+                raise
+            logger.warning(
+                "Gemini TTS rejected seed/temperature (%s); retrying with default config.",
+                str(exc)[:140],
+            )
+            tts_response = await call_with_retry(lambda: _invoke_gemini_tts(False))
+
         raw_audio, mime_type = _extract_audio_part(tts_response)
         return await self._storage_service.encode_to_mp3(raw_audio, mime_type)
+
+    async def synthesize_recipe_clips(
+        self,
+        clips: list[tuple[str, str]],
+    ) -> list[str]:
+        if not clips:
+            return []
+
+        semaphore = asyncio.Semaphore(self._settings.tts_max_concurrency)
+
+        async def _run_batch(use_edge: bool) -> list[str]:
+            async def _bounded_clip(script: str, key: str) -> str:
+                prepared = prepare_tts_script(script)
+                async with semaphore:
+                    if use_edge:
+                        mp3_bytes = await call_with_retry(
+                            lambda: self._synthesize_with_edge_tts(prepared)
+                        )
+                    else:
+                        mp3_bytes = await self._synthesize_with_gemini_tts(prepared)
+                    return await self._storage_service.upload_audio_mp3(key, mp3_bytes)
+
+            return await asyncio.gather(
+                *(_bounded_clip(script, key) for script, key in clips)
+            )
+
+        provider = self._settings.tts_provider
+        if provider == "edge":
+            return await _run_batch(use_edge=True)
+        if provider == "gemini":
+            return await _run_batch(use_edge=False)
+
+        try:
+            return await _run_batch(use_edge=False)
+        except Exception as exc:
+            if not (is_daily_quota_error(exc) or is_transient_error(exc)):
+                raise
+            logger.warning(
+                "Gemini TTS quota/availability limit hit during recipe batch (%s); switching all %d clips to Edge TTS.",
+                str(exc)[:140],
+                len(clips),
+            )
+            return await _run_batch(use_edge=True)
 
     async def synthesize_sinhala_speech(
         self,

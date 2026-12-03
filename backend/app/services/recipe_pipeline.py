@@ -306,26 +306,20 @@ class RecipePipeline:
             extracted_by_step = {
                 step.step_number: step.instruction_en for step in extracted.steps
             }
-            semaphore = asyncio.Semaphore(self._settings.tts_max_concurrency)
-
-            async def _bounded_tts(script: str, key: str) -> str:
-                async with semaphore:
-                    return await self._speech_service.synthesize_sinhala_speech(script, key)
-
-            audio_tasks = [
-                _bounded_tts(
+            clips = [
+                (
                     localized.ingredients_spoken_script_si,
                     f"recipes/{recipe_id}/ingredients.mp3",
                 ),
                 *[
-                    _bounded_tts(
+                    (
                         step.spoken_script_si,
                         f"recipes/{recipe_id}/step-{step.step_number}.mp3",
                     )
                     for step in ordered_steps
                 ],
             ]
-            audio_urls = await asyncio.gather(*audio_tasks)
+            audio_urls = await self._speech_service.synthesize_recipe_clips(clips)
             ingredients_audio_url = audio_urls[0]
             step_audio_urls = audio_urls[1:]
             base_servings = max(1, extracted.base_servings)

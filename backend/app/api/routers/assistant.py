@@ -2,6 +2,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, Header, UploadFile
 
+from app.agent import normalize_audio_mime_type
 from app.api.dependencies import (
     get_assistant_service,
     get_chef_graph,
@@ -31,7 +32,7 @@ async def ask_kitchen_assistant(
     audio_mime_type: str | None = None
     if audio is not None:
         audio_bytes = await audio.read(settings.max_ask_audio_bytes + 1)
-        audio_mime_type = audio.content_type or "audio/webm"
+        audio_mime_type = normalize_audio_mime_type(audio.content_type)
 
     return await assistant_service.ask(
         chef_graph=chef_graph,
