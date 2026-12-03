@@ -221,8 +221,11 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
     selectedTrack === "ingredients" && isMainPlaying;
 
   return (
-    <div lang="si" className="min-h-dvh bg-background pb-24 text-foreground">
-      <header className="sticky top-0 z-30 bg-background/90 backdrop-blur-md">
+    <div
+      lang="si"
+      className="studio-backdrop min-h-dvh bg-background pb-24 text-foreground"
+    >
+      <header className="sticky top-0 z-30 border-b border-border/80 bg-background/90 backdrop-blur-md">
         <div className="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-3 px-4 py-2 sm:px-6">
           <div className="flex items-center gap-3">
             <Link
@@ -240,7 +243,7 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
 
             <Link
               href="/"
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-surface-elevated px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-surface-card px-3 text-xs font-medium text-foreground shadow-[0_1px_2px_rgba(24,24,27,0.03)] transition-colors hover:bg-surface-hover"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">New Video</span>
@@ -253,7 +256,7 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Share on WhatsApp"
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-surface-elevated px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-surface-card px-3 text-xs font-medium text-foreground shadow-[0_1px_2px_rgba(24,24,27,0.03)] transition-colors hover:bg-surface-hover"
             >
               <Share2 className="h-3.5 w-3.5 text-success" />
               <span>WhatsApp</span>
@@ -347,7 +350,7 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
 
             <section
               aria-label="YouTube Channel"
-              className="flex items-center justify-between gap-3 rounded-2xl bg-surface px-3.5 py-2.5"
+              className="card-elevated flex items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5"
             >
               <div className="min-w-0">
                 <span className="block text-[10px] font-semibold uppercase tracking-wider text-subtle-foreground">
@@ -420,8 +423,12 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
                   <div
                     key={ingredient.id}
                     title={ingredient.substitution_note_si ?? undefined}
-                    className="font-sinhala inline-flex flex-wrap items-center gap-1.5 rounded-xl bg-surface px-2.5 py-1.5 text-xs leading-snug text-foreground"
+                    className="font-sinhala inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-border/90 bg-surface-card px-2.5 py-1.5 text-xs leading-snug text-foreground shadow-[0_1px_2px_rgba(24,24,27,0.03)]"
                   >
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-success/70"
+                    />
                     <span className="font-medium">{ingredient.name_si}</span>
                     {ingredient.display_quantity_si && (
                       <span className="text-muted-foreground">
@@ -442,7 +449,7 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
           <div className="space-y-4">
             <section
               aria-label="Ask AI quick adjustments"
-              className="rounded-2xl bg-surface p-3"
+              className="rounded-2xl border border-success/20 bg-gradient-to-br from-surface-card to-success-subtle/35 p-3 shadow-[0_1px_2px_rgba(24,24,27,0.03)]"
             >
               <div className="flex items-center gap-1.5">
                 <Sparkles className="h-3.5 w-3.5 shrink-0 text-success" />
@@ -550,10 +557,10 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
                   return (
                     <li
                       key={step.step_number}
-                      className={`rounded-xl px-3 py-2.5 transition-colors duration-150 ${
+                      className={`rounded-xl border px-3 py-2.5 transition-all duration-150 ${
                         isSelected
-                          ? "bg-surface-strong"
-                          : "bg-surface-subtle hover:bg-surface"
+                          ? "border-primary/40 bg-surface-card shadow-sm ring-1 ring-primary/15"
+                          : "border-border bg-surface-card shadow-[0_1px_2px_rgba(24,24,27,0.03)] hover:border-border-strong"
                       }`}
                     >
                       <div className="mb-1 flex items-center justify-between gap-2">

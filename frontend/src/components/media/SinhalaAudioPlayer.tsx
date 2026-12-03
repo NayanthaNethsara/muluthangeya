@@ -206,7 +206,7 @@ export function SinhalaAudioPlayer({
   } as CSSProperties;
 
   return (
-    <div className="rounded-2xl bg-surface px-3.5 py-3 text-foreground">
+    <div className="card-elevated rounded-2xl px-3.5 py-3 text-foreground">
       <audio
         ref={audioRef}
         src={src}

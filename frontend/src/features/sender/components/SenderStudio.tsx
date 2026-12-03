@@ -1,7 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { AlertCircle, ArrowRight, ClipboardPaste, Link2, Trash2, X } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowRight,
+  ChefHat,
+  ClipboardPaste,
+  Link2,
+  LogOut,
+  Play,
+  PlayCircle,
+  Share2,
+  Trash2,
+  Volume2,
+  X,
+} from "lucide-react";
 import { MuluthangeyaLogo } from "@/components/brand/MuluthangeyaLogo";
 import { YouTubeThumbnail } from "@/components/media/YouTubeThumbnail";
 import { LoginForm } from "@/features/auth/components/LoginForm";
@@ -51,13 +64,17 @@ export function SenderStudio() {
 
   if (isCheckingAuth) {
     return (
-      <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-4 py-12">
-        <div
-          role="status"
-          aria-live="polite"
-          className="rounded-2xl bg-surface p-6 text-center text-sm font-medium text-muted-foreground"
-        >
-          Checking session...
+      <main className="studio-backdrop mx-auto flex min-h-dvh w-full flex-col items-center justify-center bg-background px-4 py-12">
+        <div className="flex w-full max-w-xs flex-col items-center gap-4 text-center">
+          <MuluthangeyaLogo className="mx-auto h-16 w-auto" />
+          <div
+            role="status"
+            aria-live="polite"
+            className="card-elevated inline-flex items-center gap-2.5 rounded-full px-4 py-2 text-xs font-medium text-muted-foreground"
+          >
+            <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-foreground/20 border-t-foreground" />
+            <span>Checking session...</span>
+          </div>
         </div>
       </main>
     );
@@ -76,7 +93,7 @@ export function SenderStudio() {
       : null);
 
   return (
-    <div className="flex min-h-dvh flex-col bg-background text-foreground">
+    <div className="studio-backdrop flex min-h-dvh flex-col bg-background text-foreground">
       <header className="mx-auto flex w-full max-w-4xl items-center justify-between gap-3 px-4 pt-6 pb-3 sm:px-6">
         <div className="flex items-center">
           <MuluthangeyaLogo className="h-14 w-auto sm:h-16" />
@@ -93,15 +110,20 @@ export function SenderStudio() {
               handleSignOut();
               clearSessionState();
             }}
-            className="cursor-pointer rounded-xl bg-surface-elevated px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-surface-card px-3 py-1.5 text-xs font-medium text-muted-foreground shadow-[0_1px_2px_rgba(24,24,27,0.03)] transition-colors hover:bg-surface-hover hover:text-foreground"
           >
-            Sign out
+            <LogOut className="h-3.5 w-3.5" />
+            <span>Sign out</span>
           </button>
         </div>
       </header>
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 pt-6 pb-14 sm:px-6 sm:pt-10">
         <div className="mb-5">
+          <span className="mb-2.5 inline-flex items-center gap-1.5 rounded-full border border-success/20 bg-success-subtle/60 px-2.5 py-0.5 text-[11px] font-semibold text-success">
+            <ChefHat className="h-3.5 w-3.5 text-success" />
+            <span>Sinhala Recipe Studio</span>
+          </span>
           <h1 className="text-2xl font-bold leading-snug tracking-tight text-foreground sm:text-3xl">
             Share YouTube recipes in Sinhala
           </h1>
@@ -113,7 +135,7 @@ export function SenderStudio() {
 
         <form onSubmit={handleSubmit} noValidate className="space-y-5">
           <div>
-            <div className="relative flex items-center rounded-2xl bg-surface-elevated transition-colors focus-within:bg-surface-strong">
+            <div className="relative flex items-center rounded-2xl border border-border-strong/75 bg-surface-card shadow-sm transition-all focus-within:border-primary focus-within:shadow-md">
               <div className="pointer-events-none pr-2 pl-3.5 text-muted-foreground">
                 <Link2 className="h-4 w-4" />
               </div>
@@ -167,17 +189,41 @@ export function SenderStudio() {
                     type="button"
                     disabled={isBusy}
                     onClick={() => handleSelectSample(sample.url)}
-                    className={`shrink-0 cursor-pointer rounded-full px-3 py-1 text-xs transition-all disabled:cursor-not-allowed ${
+                    className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs transition-all disabled:cursor-not-allowed ${
                       isSelected
-                        ? "bg-primary font-medium text-primary-foreground"
-                        : "bg-surface text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                        ? "bg-primary font-medium text-primary-foreground shadow-xs"
+                        : "border border-border bg-surface-card text-muted-foreground shadow-[0_1px_2px_rgba(24,24,27,0.03)] hover:border-border-strong hover:text-foreground"
                     }`}
                   >
-                    {sample.label}
+                    <Play className="h-2.5 w-2.5 fill-current opacity-70" />
+                    <span>{sample.label}</span>
                   </button>
                 );
               })}
             </div>
+
+            {!verifiedVideo && (
+              <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <div className="flex items-center gap-2.5 rounded-xl border border-border bg-surface-card/85 px-3 py-2 shadow-[0_1px_2px_rgba(24,24,27,0.02)]">
+                  <PlayCircle className="h-4 w-4 shrink-0 text-destructive" />
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Paste any cooking link
+                  </span>
+                </div>
+                <div className="flex items-center gap-2.5 rounded-xl border border-border bg-surface-card/85 px-3 py-2 shadow-[0_1px_2px_rgba(24,24,27,0.02)]">
+                  <Volume2 className="h-4 w-4 shrink-0 text-success" />
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Get Sinhala steps &amp; voice
+                  </span>
+                </div>
+                <div className="flex items-center gap-2.5 rounded-xl border border-border bg-surface-card/85 px-3 py-2 shadow-[0_1px_2px_rgba(24,24,27,0.02)]">
+                  <Share2 className="h-4 w-4 shrink-0 text-warning" />
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Share via WhatsApp
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
 
           {activeError && (
@@ -241,7 +287,7 @@ export function SenderStudio() {
                 return (
                   <div
                     key={recipe.id}
-                    className="group relative flex items-center gap-3 rounded-2xl bg-surface p-2.5 transition-colors hover:bg-surface-strong"
+                    className="card-elevated group relative flex items-center gap-3 rounded-2xl p-2.5 transition-all duration-150 hover:-translate-y-0.5 hover:border-border-strong hover:shadow-md"
                   >
                     <Link
                       href={buildRecipePagePath(recipe.id, recipe.share_token)}
@@ -252,6 +298,14 @@ export function SenderStudio() {
                           videoId={recipe.youtube_video_id}
                           alt={displayTitle}
                         />
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 flex items-center justify-center bg-media-scrim/0 opacity-0 transition-opacity duration-150 group-hover:bg-media-scrim/35 group-hover:opacity-100"
+                        >
+                          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-surface-card/95 text-foreground shadow-sm">
+                            <Play className="ml-0.5 h-3.5 w-3.5 fill-current" />
+                          </span>
+                        </span>
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold text-foreground">

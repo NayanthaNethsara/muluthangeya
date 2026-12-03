@@ -83,6 +83,11 @@
     --media-scrim: Canvas;
     --media-foreground: CanvasText;
   }
+
+  .studio-backdrop,
+  .login-dot-pattern {
+    background-image: none;
+  }
 }
 
 @theme inline {
@@ -185,6 +190,25 @@ select {
 .thin-scroll {
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
+}
+
+.studio-backdrop {
+  background-image:
+    radial-gradient(ellipse 70% 45% at 15% 0%, rgb(4 120 87 / 0.055), transparent 65%),
+    radial-gradient(ellipse 65% 45% at 88% 4%, rgb(180 83 9 / 0.045), transparent 65%);
+}
+
+.login-dot-pattern {
+  background-image: radial-gradient(rgb(24 24 27 / 0.045) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.card-elevated {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border);
+  box-shadow:
+    0 1px 2px rgb(24 24 27 / 0.04),
+    0 10px 28px -16px rgb(24 24 27 / 0.08);
 }
 
 @keyframes fadeSlideUp {

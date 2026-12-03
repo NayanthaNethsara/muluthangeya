@@ -12,7 +12,9 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' || vars.AWS_DEPLOY_ENABLED == 'true'
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (vars.AWS_DEPLOY_ENABLED == 'true' && contains(github.event.head_commit.message, '[deploy]'))
     steps:
       - uses: actions/checkout@v4
 

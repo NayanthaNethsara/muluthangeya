@@ -56,7 +56,7 @@ export function AgentStatusOrb({ status, customMessage }: AgentStatusOrbProps) {
     <div
       role="status"
       aria-live="polite"
-      className="inline-flex items-center gap-2 text-muted-foreground"
+      className="inline-flex items-center gap-2 rounded-full border border-border bg-surface-card px-3 py-1.5 text-muted-foreground shadow-[0_1px_2px_rgba(24,24,27,0.03)]"
     >
       {isBusy ? (
         <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-foreground" />

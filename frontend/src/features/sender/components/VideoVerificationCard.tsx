@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, ExternalLink, Play } from "lucide-react";
+import { ArrowRight, CheckCircle2, ExternalLink, Play } from "lucide-react";
 import { YouTubeThumbnail } from "@/components/media/YouTubeThumbnail";
 import { JobResponse, JobStatus, YouTubeVideoMetadata } from "@/types";
 
@@ -54,7 +54,7 @@ export function VideoVerificationCard({
   const activeStageIndex = getStageIndex(job?.status);
 
   return (
-    <div className="animate-fade-slide-up space-y-3 rounded-2xl bg-surface p-3.5 sm:p-4">
+    <div className="card-elevated animate-fade-slide-up space-y-3 rounded-2xl p-3.5 sm:p-4">
       <div className="grid grid-cols-1 items-center gap-4 sm:grid-cols-12">
         <div className="sm:col-span-6">
           <div className="group relative aspect-video w-full overflow-hidden rounded-xl bg-surface-strong">
@@ -106,8 +106,9 @@ export function VideoVerificationCard({
         <div className="space-y-3 sm:col-span-6">
           <div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-success">
-                Video Verified
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-success">
+                <CheckCircle2 className="h-3.5 w-3.5 text-success" />
+                <span>Video Verified</span>
               </span>
               <a
                 href={`https://www.youtube.com/watch?v=${encodeURIComponent(
@@ -140,7 +141,7 @@ export function VideoVerificationCard({
             onChange={(event) => onChangeHomeownerNote(event.target.value)}
             placeholder="Optional note for chef (e.g. 4 guests, mild chili)"
             aria-label="Optional kitchen note for your chef"
-            className="w-full rounded-xl bg-surface-card px-3 py-2.5 text-base text-foreground placeholder:text-subtle-foreground transition-colors focus:outline-none disabled:opacity-60 sm:text-xs"
+            className="w-full rounded-xl border border-border-strong/70 bg-background/60 px-3 py-2.5 text-base text-foreground placeholder:text-subtle-foreground transition-colors focus:border-primary focus:bg-surface-card focus:outline-none disabled:opacity-60 sm:text-xs"
           />
 
           <button
