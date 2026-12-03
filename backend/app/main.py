@@ -75,6 +75,7 @@ def create_app(
                 recipe_repository=recipe_repository,
                 speech_service=speech_service,
                 settings=resolved_settings,
+                recipe_version_repository=recipe_version_repository,
                 genai_client=genai_client,
             )
             yield

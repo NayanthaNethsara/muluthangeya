@@ -121,7 +121,54 @@ def build_qa_system_prompt(
         "- Reply in natural spoken Sinhala (Kathika Bhashawa), strictly 2 to 4 short sentences.\n"
         "- Use pure Sinhala script only—transliterate any English loanwords into Sinhala and write numbers in Sinhala words so text-to-speech pronounces them cleanly. Never use Hindi/Devanagari/Bengali characters.\n"
         "- Plain text only: no markdown, no bullet points, no asterisks, no emojis.\n"
-        "- Call scale_servings(target_servings) ONLY when the cook asks to scale or adjust quantities for a different number of people or servings; in your spoken reply, mention any pan-size or cooking-time adjustment.\n"
+        "- Call scale_servings(target_servings) ONLY when the cook asks to scale or adjust quantities for a different number of people, double, or halve servings; in your spoken reply, mention any pan-size or cooking-time adjustment.\n"
+        "- Call modify_recipe(change_label_si, modification_instruction) when the cook explicitly asks to change spice level, swap or remove an ingredient, reduce salt, simplify steps, or add a kitchen note.\n"
+        "- Call reset_recipe_to_default() when the cook asks to undo edits or return to the original default recipe.\n"
         "- Call show_video_moment(timestamp_seconds, label_si) ONLY when the cook asks a visual or technique question (texture, color, cutting, folding, doneness) that maps to a specific step timestamp in the recipe.\n"
         "- For ingredient substitution questions (what can I use instead?), answer verbally without changing the recipe unless the cook explicitly asks to modify/swap/update the recipe on the page."
+    )
+
+
+def build_recipe_modification_prompt(
+    active_recipe: dict,
+    culinary_rules: dict,
+    modification_instruction: str,
+) -> str:
+    compact_recipe = {
+        "title_si": active_recipe.get("title_si"),
+        "title_en": active_recipe.get("title_en"),
+        "current_servings": active_recipe.get("current_servings") or active_recipe.get("base_servings"),
+        "homeowner_note": active_recipe.get("homeowner_note"),
+        "ingredients": active_recipe.get("ingredients", []),
+        "ingredients_spoken_script_si": active_recipe.get("ingredients_spoken_script_si"),
+        "steps": [
+            {
+                "step_number": step.get("step_number"),
+                "stage_label_si": step.get("stage_label_si"),
+                "written_si": step.get("written_si"),
+                "spoken_script_si": step.get("spoken_script_si"),
+                "written_en": step.get("written_en"),
+                "timestamp_seconds": step.get("timestamp_seconds"),
+            }
+            for step in active_recipe.get("steps", [])
+        ],
+    }
+    context_json = json.dumps(
+        {
+            "active_recipe": compact_recipe,
+            "culinary_rules": culinary_rules,
+        },
+        ensure_ascii=False,
+    )
+    return (
+        "Apply the requested recipe modification cleanly to the active Sinhala recipe JSON below.\n"
+        f"Requested change: {modification_instruction}\n\n"
+        f"Current active recipe & culinary rules:\n{context_json}\n\n"
+        "Strict rules:\n"
+        "- Change ONLY the ingredients, steps, or homeowner_note affected by the requested modification.\n"
+        "- Keep every unaffected step's stage_label_si, written_si, spoken_script_si, written_en, and timestamp_seconds IDENTICAL character-for-character so existing audio does not need to be regenerated.\n"
+        "- Preserve every step_number and timestamp_seconds.\n"
+        "- In spoken_script_si and ingredients_spoken_script_si, use pure spoken Sinhala script only (ZERO English/Latin letters, ZERO Arabic digits, ZERO Hindi/Devanagari/Bengali characters, ZERO parentheses or slashes).\n"
+        "- Keep display_quantity_si short and numeric (e.g., 'ග්‍රෑම් 250', 'මිලි ලීටර් 120', 'ස්වල්පයක්').\n"
+        "- Do not include markdown or emojis."
     )

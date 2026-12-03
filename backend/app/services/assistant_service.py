@@ -60,8 +60,13 @@ class AssistantService:
             config={"configurable": {"thread_id": recipe_id}},
         )
         ui_actions = [UiAction(**action) for action in result.get("ui_actions", [])]
+        applied_change_label = next(
+            (action.applied_change_label for action in ui_actions if action.applied_change_label),
+            None,
+        )
         return AskResponse(
             answer_text_si=result["final_reply_text_si"],
             answer_audio_url=result["reply_audio_url"],
+            applied_change_label=applied_change_label,
             ui_actions=ui_actions,
         )

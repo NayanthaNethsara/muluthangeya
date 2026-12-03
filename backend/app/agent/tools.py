@@ -96,7 +96,7 @@ CHEF_ASSISTANT_TOOLS = types.Tool(
             name="scale_servings",
             description=(
                 "Recalculate all recipe ingredient quantities for a new number of servings. "
-                "Call this when the cook asks to adjust quantities for a specific number of people."
+                "Call this when the cook asks to adjust quantities for a specific number of people or double/halve portions."
             ),
             parameters=types.Schema(
                 type=types.Type.OBJECT,
@@ -107,6 +107,39 @@ CHEF_ASSISTANT_TOOLS = types.Tool(
                     ),
                 },
                 required=["target_servings"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="modify_recipe",
+            description=(
+                "Edit the active recipe's Sinhala ingredients, steps, or kitchen note live when the cook "
+                "explicitly requests a change such as mild/spicier spice level, ingredient swap (e.g. coconut oil), "
+                "removing an ingredient (e.g. no garlic), low salt, simplifying/shortening steps, or adding a note."
+            ),
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={
+                    "change_label_si": types.Schema(
+                        type=types.Type.STRING,
+                        description="Short 2 to 4 word Sinhala badge describing the change (e.g., 'සැර අඩුයි', 'පොල් තෙල්', 'සරල පියවර').",
+                    ),
+                    "modification_instruction": types.Schema(
+                        type=types.Type.STRING,
+                        description="Clear instruction of what to change in the recipe ingredients, steps, or note.",
+                    ),
+                },
+                required=["change_label_si", "modification_instruction"],
+            ),
+        ),
+        types.FunctionDeclaration(
+            name="reset_recipe_to_default",
+            description=(
+                "Restore the recipe ingredients, steps, servings, and audio back to the original default version. "
+                "Call this when the cook asks to reset, undo all changes, or go back to the original recipe."
+            ),
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
+                properties={},
             ),
         ),
         types.FunctionDeclaration(

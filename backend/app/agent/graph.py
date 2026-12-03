@@ -1,3 +1,4 @@
+import asyncio
 import re
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -7,23 +8,51 @@ from uuid import uuid4
 from google.genai import types
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.graph import END, START, StateGraph
+from pydantic import BaseModel
 
 from app.agent.state import ChefState
 from app.agent.tools import CHEF_ASSISTANT_TOOLS, scale_servings, show_video_moment
 from app.core.config import Settings, create_genai_client
-from app.kb import build_qa_system_prompt, load_culinary_rules
-from app.repositories import RecipeRepository
-from app.services.tts_service import SpeechService
+from app.kb import (
+    build_qa_system_prompt,
+    build_recipe_modification_prompt,
+    build_sinhala_repair_prompt,
+    load_culinary_rules,
+)
+from app.repositories import (
+    RecipeRepository,
+    RecipeVersionRepository,
+    apply_version_to_recipe,
+)
+from app.schemas import LocalizedIngredient, LocalizedStep
+from app.services.recipe_pipeline import contains_foreign_indic_script, sanitize_sinhala_text
+from app.services.tts_service import SpeechService, call_with_retry, prepare_tts_script
 
 MAX_HISTORY_MESSAGES = 12
 SENTENCE_SPLIT_PATTERN = re.compile(r"(?<=[.!?।])\s+")
 MARKDOWN_PREFIX_PATTERN = re.compile(r"^\s*([-*+•]|\d+\.)\s+", re.MULTILINE)
 
 
+class ModifiedStepPayload(BaseModel):
+    step_number: int
+    stage_label_si: str = ""
+    written_si: str
+    spoken_script_si: str
+    written_en: str = ""
+    timestamp_seconds: int
+
+
+class ModifiedRecipePayload(BaseModel):
+    ingredients: list[LocalizedIngredient]
+    ingredients_spoken_script_si: str
+    steps: list[ModifiedStepPayload]
+    homeowner_note: str | None = None
+
+
 def _clean_spoken_sinhala(text: str) -> str:
     cleaned = MARKDOWN_PREFIX_PATTERN.sub("", text or "")
     cleaned = cleaned.replace("**", "").replace("*", "").replace("#", "").replace("`", "")
-    cleaned = " ".join(cleaned.split()).strip()
+    cleaned = sanitize_sinhala_text(" ".join(cleaned.split()).strip())
     if not cleaned:
         return "සමාවෙන්න, මට ඒක හරියටම තේරුණේ නැහැ. කරුණාකර ආයෙත් අහන්න."
     sentences = [
@@ -34,6 +63,81 @@ def _clean_spoken_sinhala(text: str) -> str:
     if len(sentences) > 4:
         return " ".join(sentences[:4])
     return cleaned
+
+
+def _sanitize_modified_payload(payload: ModifiedRecipePayload) -> ModifiedRecipePayload:
+    sanitized_ingredients = [
+        item.model_copy(
+            update={
+                "name_si": sanitize_sinhala_text(item.name_si),
+                "display_quantity_si": sanitize_sinhala_text(item.display_quantity_si),
+                "substitution_note_si": (
+                    sanitize_sinhala_text(item.substitution_note_si)
+                    if item.substitution_note_si is not None
+                    else None
+                ),
+            }
+        )
+        for item in payload.ingredients
+    ]
+    sanitized_steps = [
+        step.model_copy(
+            update={
+                "stage_label_si": sanitize_sinhala_text(step.stage_label_si),
+                "written_si": sanitize_sinhala_text(step.written_si),
+                "spoken_script_si": sanitize_sinhala_text(step.spoken_script_si),
+            }
+        )
+        for step in payload.steps
+    ]
+    return payload.model_copy(
+        update={
+            "ingredients_spoken_script_si": sanitize_sinhala_text(
+                payload.ingredients_spoken_script_si
+            ),
+            "ingredients": sanitized_ingredients,
+            "steps": sanitized_steps,
+            "homeowner_note": (
+                sanitize_sinhala_text(payload.homeowner_note)
+                if payload.homeowner_note is not None
+                else None
+            ),
+        }
+    )
+
+
+def _modified_payload_has_foreign_indic(payload: ModifiedRecipePayload) -> bool:
+    candidates = [
+        payload.ingredients_spoken_script_si,
+        payload.homeowner_note or "",
+        *[item.name_si for item in payload.ingredients],
+        *[item.display_quantity_si for item in payload.ingredients],
+        *[item.substitution_note_si or "" for item in payload.ingredients],
+        *[step.stage_label_si for step in payload.steps],
+        *[step.written_si for step in payload.steps],
+        *[step.spoken_script_si for step in payload.steps],
+    ]
+    return any(contains_foreign_indic_script(value) for value in candidates)
+
+
+def _merge_badge(existing: list[str], new_badge: str) -> list[str]:
+    cleaned = new_badge.strip()
+    if not cleaned:
+        return list(existing)
+    if cleaned in existing:
+        return list(existing)
+    return [*existing, cleaned]
+
+
+def _build_scaled_ingredients_spoken(ingredients: list[dict], servings: int) -> str:
+    parts = [
+        f"{item['name_si']} {item['display_quantity_si']}"
+        for item in ingredients
+        if item.get("name_si") and item.get("display_quantity_si")
+    ]
+    if not parts:
+        return "අමුද්‍රව්‍ය ප්‍රමාණය නව ගණනට අනුව සකස් කර ඇත."
+    return f"දැන් {servings} දෙනෙකුට අවශ්‍ය ද්‍රව්‍ය: " + ", ".join(parts) + "."
 
 
 def _build_conversation_contents(
@@ -90,15 +194,25 @@ def build_chef_graph(
     recipe_repository: RecipeRepository,
     speech_service: SpeechService,
     settings: Settings,
+    recipe_version_repository: RecipeVersionRepository | None = None,
     genai_client: Any | None = None,
 ):
     async def load_context(state: ChefState) -> dict:
         recipe_model = recipe_repository.get_by_id(state["recipe_id"])
         if recipe_model is None:
             raise ValueError(f"Recipe not found: {state['recipe_id']}")
+        if recipe_version_repository is not None:
+            recipe_version_repository.ensure_initial_version(recipe_model)
+            active_version = recipe_version_repository.get_active_version(recipe_model.id)
+            recipe_model = apply_version_to_recipe(recipe_model, active_version)
+
         recipe_dict = recipe_model.model_dump()
         culinary_rules = load_culinary_rules()
-        current_servings = state.get("current_servings") or recipe_dict["base_servings"]
+        current_servings = (
+            state.get("current_servings")
+            or recipe_dict.get("current_servings")
+            or recipe_dict["base_servings"]
+        )
         return {
             "recipe": recipe_dict,
             "culinary_rules": culinary_rules,
@@ -106,12 +220,179 @@ def build_chef_graph(
             "ui_actions": [],
         }
 
+    async def _run_recipe_modification(
+        active_client: Any,
+        active_recipe: dict,
+        culinary_rules: dict,
+        modification_instruction: str,
+    ) -> ModifiedRecipePayload:
+        prompt = build_recipe_modification_prompt(
+            active_recipe=active_recipe,
+            culinary_rules=culinary_rules,
+            modification_instruction=modification_instruction,
+        )
+
+        async def _invoke_modify():
+            return await active_client.aio.models.generate_content(
+                model=settings.gemini_text_model,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=ModifiedRecipePayload,
+                    temperature=0.25,
+                ),
+            )
+
+        response = await call_with_retry(_invoke_modify)
+        payload = _sanitize_modified_payload(
+            ModifiedRecipePayload.model_validate_json(response.text)
+        )
+        if _modified_payload_has_foreign_indic(payload):
+            async def _invoke_repair():
+                return await active_client.aio.models.generate_content(
+                    model=settings.gemini_text_model,
+                    contents=build_sinhala_repair_prompt(payload.model_dump_json()),
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=ModifiedRecipePayload,
+                        temperature=0.1,
+                    ),
+                )
+
+            repaired = await call_with_retry(_invoke_repair)
+            payload = _sanitize_modified_payload(
+                ModifiedRecipePayload.model_validate_json(repaired.text)
+            )
+        return payload
+
+    async def _apply_selective_audio_and_save(
+        *,
+        active_recipe: dict,
+        modified: ModifiedRecipePayload,
+        change_label_si: str,
+        current_servings: int,
+    ) -> dict:
+        recipe_id = active_recipe["id"]
+        next_ver = (
+            recipe_version_repository.get_next_version_number(recipe_id)
+            if recipe_version_repository is not None
+            else uuid4().hex[:6]
+        )
+        prev_steps_by_num = {
+            step["step_number"]: step for step in active_recipe.get("steps", [])
+        }
+        prev_ing_script = prepare_tts_script(
+            active_recipe.get("ingredients_spoken_script_si", "")
+        )
+        new_ing_script = modified.ingredients_spoken_script_si
+
+        semaphore = asyncio.Semaphore(settings.tts_max_concurrency)
+
+        async def _bounded_tts(script: str, key: str) -> str:
+            async with semaphore:
+                return await speech_service.synthesize_sinhala_speech(script, key)
+
+        if prepare_tts_script(new_ing_script) != prev_ing_script:
+            ingredients_audio_task: Any = _bounded_tts(
+                new_ing_script,
+                f"recipes/{recipe_id}/v{next_ver}-ingredients.mp3",
+            )
+        else:
+            ingredients_audio_task = asyncio.sleep(
+                0,
+                result=active_recipe["ingredients_audio_url"],
+            )
+
+        ordered_steps = sorted(modified.steps, key=lambda item: item.step_number)
+        step_audio_tasks = []
+        for step in ordered_steps:
+            prev_step = prev_steps_by_num.get(step.step_number)
+            prev_spoken = (
+                prepare_tts_script(prev_step.get("spoken_script_si", ""))
+                if prev_step
+                else ""
+            )
+            if (
+                prev_step is not None
+                and prev_step.get("audio_url")
+                and prepare_tts_script(step.spoken_script_si) == prev_spoken
+            ):
+                step_audio_tasks.append(
+                    asyncio.sleep(0, result=prev_step["audio_url"])
+                )
+            else:
+                step_audio_tasks.append(
+                    _bounded_tts(
+                        step.spoken_script_si,
+                        f"recipes/{recipe_id}/v{next_ver}-step-{step.step_number}.mp3",
+                    )
+                )
+
+        audio_results = await asyncio.gather(ingredients_audio_task, *step_audio_tasks)
+        new_ingredients_audio_url = audio_results[0]
+        new_step_audio_urls = audio_results[1:]
+
+        localized_steps = [
+            LocalizedStep(
+                step_number=step.step_number,
+                stage_label_si=step.stage_label_si.strip() or None,
+                written_si=step.written_si,
+                spoken_script_si=step.spoken_script_si,
+                written_en=(
+                    step.written_en.strip()
+                    or (prev_steps_by_num.get(step.step_number) or {}).get("written_en")
+                    or None
+                ),
+                timestamp_seconds=max(0, step.timestamp_seconds),
+                audio_url=new_step_audio_urls[idx],
+            )
+            for idx, step in enumerate(ordered_steps)
+        ]
+
+        next_note = (
+            modified.homeowner_note
+            if modified.homeowner_note is not None
+            else active_recipe.get("homeowner_note")
+        )
+        next_changes = _merge_badge(
+            list(active_recipe.get("applied_changes") or []),
+            change_label_si,
+        )
+
+        if recipe_version_repository is not None:
+            recipe_version_repository.create_new_active_version(
+                recipe_id=recipe_id,
+                change_label_si=change_label_si,
+                servings=current_servings,
+                homeowner_note=next_note,
+                ingredients=modified.ingredients,
+                ingredients_spoken_script_si=new_ing_script,
+                ingredients_audio_url=new_ingredients_audio_url,
+                steps=localized_steps,
+                applied_changes=next_changes,
+            )
+
+        return {
+            "type": "update_recipe",
+            "ingredients": [item.model_dump() for item in modified.ingredients],
+            "steps": [step.model_dump() for step in localized_steps],
+            "ingredients_audio_url": new_ingredients_audio_url,
+            "homeowner_note": next_note,
+            "applied_change_label": change_label_si,
+            "applied_changes": next_changes,
+            "is_modified": True,
+        }
+
     async def reason_and_act(state: ChefState) -> dict:
         active_client = genai_client or create_genai_client()
-        recipe = state["recipe"]
+        recipe = dict(state["recipe"])
         culinary_rules = state["culinary_rules"]
         current_step = int(state.get("current_step") or 0)
-        current_servings = int(state.get("current_servings") or recipe["base_servings"])
+        current_servings = int(
+            state.get("current_servings")
+            or recipe.get("current_servings")
+            or recipe["base_servings"]
+        )
         chat_history = list(state.get("chat_history") or [])
 
         system_instruction = build_qa_system_prompt(
@@ -147,12 +428,63 @@ def build_chef_graph(
                 args = dict(getattr(call, "args", None) or {})
                 if call.name == "scale_servings":
                     target_servings = int(args.get("target_servings", current_servings))
+                    source_base = (
+                        recipe.get("current_servings")
+                        or recipe["base_servings"]
+                    )
                     action_payload = scale_servings(
                         ingredients=recipe["ingredients"],
-                        base_servings=recipe["base_servings"],
+                        base_servings=source_base,
                         target_servings=target_servings,
                     )
                     updated_servings = action_payload["target_servings"]
+                    if recipe_version_repository is not None:
+                        next_ver = recipe_version_repository.get_next_version_number(
+                            recipe["id"]
+                        )
+                        scaled_spoken = _build_scaled_ingredients_spoken(
+                            action_payload["ingredients"],
+                            updated_servings,
+                        )
+                        scaled_audio_url = (
+                            await speech_service.synthesize_sinhala_speech(
+                                scaled_spoken,
+                                f"recipes/{recipe['id']}/v{next_ver}-ingredients.mp3",
+                            )
+                        )
+                        servings_badge = f"{updated_servings} දෙනෙකුට"
+                        existing_changes = [
+                            item
+                            for item in (recipe.get("applied_changes") or [])
+                            if "දෙනෙකුට" not in item
+                        ]
+                        next_changes = [*existing_changes, servings_badge]
+                        scaled_models = [
+                            LocalizedIngredient(**item)
+                            for item in action_payload["ingredients"]
+                        ]
+                        step_models = [
+                            LocalizedStep(**step) for step in recipe.get("steps", [])
+                        ]
+                        recipe_version_repository.create_new_active_version(
+                            recipe_id=recipe["id"],
+                            change_label_si=servings_badge,
+                            servings=updated_servings,
+                            homeowner_note=recipe.get("homeowner_note"),
+                            ingredients=scaled_models,
+                            ingredients_spoken_script_si=scaled_spoken,
+                            ingredients_audio_url=scaled_audio_url,
+                            steps=step_models,
+                            applied_changes=next_changes,
+                        )
+                        action_payload["ingredients_audio_url"] = scaled_audio_url
+                        action_payload["applied_change_label"] = servings_badge
+                        action_payload["applied_changes"] = next_changes
+                        action_payload["is_modified"] = True
+                        recipe["ingredients"] = action_payload["ingredients"]
+                        recipe["current_servings"] = updated_servings
+                        recipe["applied_changes"] = next_changes
+
                     ui_actions.append(action_payload)
                     tool_result = {
                         "target_servings": action_payload["target_servings"],
@@ -164,6 +496,64 @@ def build_chef_graph(
                             for item in action_payload["ingredients"]
                         ],
                     }
+                elif call.name == "modify_recipe":
+                    change_label_si = sanitize_sinhala_text(
+                        str(args.get("change_label_si") or "වෙනස් කළා")
+                    )
+                    modification_instruction = str(
+                        args.get("modification_instruction") or user_history_text
+                    )
+                    modified_payload = await _run_recipe_modification(
+                        active_client=active_client,
+                        active_recipe=recipe,
+                        culinary_rules=culinary_rules,
+                        modification_instruction=modification_instruction,
+                    )
+                    update_action = await _apply_selective_audio_and_save(
+                        active_recipe=recipe,
+                        modified=modified_payload,
+                        change_label_si=change_label_si,
+                        current_servings=updated_servings,
+                    )
+                    ui_actions.append(update_action)
+                    recipe["ingredients"] = update_action["ingredients"]
+                    recipe["steps"] = update_action["steps"]
+                    recipe["ingredients_audio_url"] = update_action["ingredients_audio_url"]
+                    recipe["homeowner_note"] = update_action["homeowner_note"]
+                    recipe["applied_changes"] = update_action["applied_changes"]
+                    tool_result = {
+                        "applied_change_label": change_label_si,
+                        "updated_ingredients_count": len(update_action["ingredients"]),
+                        "updated_steps_count": len(update_action["steps"]),
+                    }
+                elif call.name == "reset_recipe_to_default":
+                    if recipe_version_repository is not None:
+                        restored = recipe_version_repository.reset_to_default(
+                            recipe["id"]
+                        )
+                        if restored is not None:
+                            updated_servings = restored.servings
+                            reset_action = {
+                                "type": "reset_recipe",
+                                "target_servings": restored.servings,
+                                "ingredients": [
+                                    item.model_dump() for item in restored.ingredients
+                                ],
+                                "steps": [
+                                    step.model_dump() for step in restored.steps
+                                ],
+                                "ingredients_audio_url": restored.ingredients_audio_url,
+                                "homeowner_note": restored.homeowner_note,
+                                "applied_change_label": "මුල් පිටපත",
+                                "applied_changes": [],
+                                "is_modified": False,
+                            }
+                            ui_actions.append(reset_action)
+                            tool_result = {"status": "restored_to_default", "servings": restored.servings}
+                        else:
+                            tool_result = {"status": "already_default"}
+                    else:
+                        tool_result = {"status": "versioning_unavailable"}
                 elif call.name == "show_video_moment":
                     timestamp_seconds = int(args.get("timestamp_seconds", 0))
                     label_si = str(args.get("label_si") or "වීඩියෝවේ මෙම කොටස බලන්න")

@@ -873,6 +873,211 @@ async def test_recipe_version_repository_and_reset_endpoint(tmp_path, monkeypatc
             )
 
 
+@pytest.mark.asyncio
+async def test_ai_modify_recipe_selective_audio_and_reset(tmp_path, monkeypatch):
+    db_path = str(tmp_path / "ai_mod.db")
+    checkpoint_db_path = str(tmp_path / "ai_mod_checkpoints.db")
+    audio_dir = tmp_path / "audio"
+    monkeypatch.setenv("LOCAL_AUDIO_DIR", str(audio_dir))
+    monkeypatch.setenv("S3_BUCKET_NAME", "")
+    monkeypatch.setenv("PUBLIC_API_BASE_URL", "http://testserver")
+    monkeypatch.setenv("TTS_PROVIDER", "gemini")
+
+    settings = load_settings(database_path=db_path, checkpoint_db_path=checkpoint_db_path)
+    database = SQLiteDatabase(db_path)
+    database.initialize()
+    recipe_repository = RecipeRepository(database)
+    version_repository = RecipeVersionRepository(database)
+
+    base_recipe = RecipeResponse(
+        id="rec-mod-1",
+        share_token="tok-mod-123456",
+        youtube_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        youtube_video_id="dQw4w9WgXcQ",
+        title_en="Chili Pasta",
+        title_si="මිරිස් පැස්ටා",
+        base_servings=2,
+        current_servings=2,
+        cooking_method="boiling",
+        ingredients=[
+            LocalizedIngredient(
+                id="ing-1",
+                name_si="කෑලි මිරිස්",
+                original_name_en="Red chili flakes",
+                quantity=2.0,
+                unit="tsp",
+                display_quantity_si="තේ හැඳි 2",
+                category="spice",
+                is_estimated=False,
+            )
+        ],
+        ingredients_spoken_script_si="කෑලි මිරිස් තේ හැඳි දෙකක් ගන්න.",
+        ingredients_audio_url="http://testserver/audio/recipes/rec-mod-1/ingredients.mp3",
+        steps=[
+            LocalizedStep(
+                step_number=1,
+                stage_label_si="තැම්බීම",
+                written_si="පැස්ටා තම්බාගන්න.",
+                spoken_script_si="පැස්ටා ටික හොඳින් තම්බාගන්න.",
+                written_en="Boil the pasta.",
+                timestamp_seconds=10,
+                audio_url="http://testserver/audio/recipes/rec-mod-1/step-1.mp3",
+            ),
+            LocalizedStep(
+                step_number=2,
+                stage_label_si="මිරිස් එක් කිරීම",
+                written_si="කෑලි මිරිස් තේ හැඳි 2 දමා කලවම් කරන්න.",
+                spoken_script_si="කෑලි මිරිස් තේ හැඳි දෙකක් දාලා හොඳින් කලවම් කරන්න.",
+                written_en="Add 2 tsp chili flakes and toss.",
+                timestamp_seconds=60,
+                audio_url="http://testserver/audio/recipes/rec-mod-1/step-2.mp3",
+            ),
+        ],
+        created_at="2026-12-03T00:00:00Z",
+    )
+    recipe_repository.save(base_recipe)
+    version_repository.ensure_initial_version(base_recipe)
+
+    state = {"text_calls": 0}
+
+    async def fake_generate_content(**kwargs):
+        model = kwargs["model"]
+        if "tts" in model:
+            return _make_tts_response()
+
+        state["text_calls"] += 1
+        turn = state["text_calls"]
+        if turn == 1:
+            return SimpleNamespace(
+                text=None,
+                function_calls=[
+                    SimpleNamespace(
+                        name="modify_recipe",
+                        args={
+                            "change_label_si": "සැර අඩුයි",
+                            "modification_instruction": "Reduce chili flakes for mild spice",
+                        },
+                    )
+                ],
+                candidates=[SimpleNamespace(content=SimpleNamespace(role="model", parts=[]))],
+            )
+        if turn == 2:
+            modified_payload = {
+                "ingredients": [
+                    {
+                        "id": "ing-1",
+                        "name_si": "කෑලි මිරිස්",
+                        "original_name_en": "Red chili flakes",
+                        "quantity": 0.5,
+                        "unit": "tsp",
+                        "display_quantity_si": "තේ හැඳි 0.5",
+                        "category": "spice",
+                        "is_estimated": False,
+                        "substitution_note_si": None,
+                    }
+                ],
+                "ingredients_spoken_script_si": "කෑලි මිරිස් තේ හැඳි භාගයක් පමණක් ගන්න.",
+                "steps": [
+                    {
+                        "step_number": 1,
+                        "stage_label_si": "තැම්බීම",
+                        "written_si": "පැස්ටා තම්බාගන්න.",
+                        "spoken_script_si": "පැස්ටා ටික හොඳින් තම්බාගන්න.",
+                        "written_en": "Boil the pasta.",
+                        "timestamp_seconds": 10,
+                    },
+                    {
+                        "step_number": 2,
+                        "stage_label_si": "මිරිස් එක් කිරීම",
+                        "written_si": "කෑලි මිරිස් තේ හැඳි භාගයක් පමණක් දමා කලවම් කරන්න.",
+                        "spoken_script_si": "සැර අඩු කරන්න කෑලි මිරිස් තේ හැඳි භාගයක් විතරක් දාලා කලවම් කරන්න.",
+                        "written_en": "Add 0.5 tsp chili flakes for mild spice.",
+                        "timestamp_seconds": 60,
+                    },
+                ],
+                "homeowner_note": None,
+            }
+            return SimpleNamespace(text=json.dumps(modified_payload, ensure_ascii=False))
+        if turn == 3:
+            return SimpleNamespace(
+                text="සැර අඩු වෙන විදියට කෑලි මිරිස් ප්‍රමාණය අඩු කළා.",
+                function_calls=None,
+            )
+        if turn == 4:
+            return SimpleNamespace(
+                text=None,
+                function_calls=[
+                    SimpleNamespace(name="reset_recipe_to_default", args={})
+                ],
+                candidates=[SimpleNamespace(content=SimpleNamespace(role="model", parts=[]))],
+            )
+        return SimpleNamespace(
+            text="වට්ටෝරුව මුල් තත්ත්වයට පත් කළා.",
+            function_calls=None,
+        )
+
+    app = create_app(settings=settings, genai_client=_MockGenAIClient(fake_generate_content))
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as http_client:
+            ask_mod = await http_client.post(
+                "/ask",
+                headers={"X-Share-Token": base_recipe.share_token},
+                data={
+                    "recipe_id": base_recipe.id,
+                    "current_step": "2",
+                    "question_text": "මිරිස් අඩු කරන්න",
+                },
+            )
+            assert ask_mod.status_code == 200
+            mod_json = ask_mod.json()
+            assert mod_json["applied_change_label"] == "සැර අඩුයි"
+            update_action = mod_json["ui_actions"][0]
+            assert update_action["type"] == "update_recipe"
+            assert (
+                update_action["steps"][0]["audio_url"]
+                == "http://testserver/audio/recipes/rec-mod-1/step-1.mp3"
+            )
+            assert (
+                update_action["steps"][1]["audio_url"]
+                == "http://testserver/audio/recipes/rec-mod-1/v2-step-2.mp3"
+            )
+            assert (
+                update_action["ingredients_audio_url"]
+                == "http://testserver/audio/recipes/rec-mod-1/v2-ingredients.mp3"
+            )
+
+            persisted = await http_client.get(
+                f"/recipes/{base_recipe.id}",
+                headers={"X-Share-Token": base_recipe.share_token},
+            )
+            assert persisted.status_code == 200
+            persisted_json = persisted.json()
+            assert persisted_json["is_modified"] is True
+            assert persisted_json["applied_changes"] == ["සැර අඩුයි"]
+            assert persisted_json["steps"][1]["audio_url"].endswith("v2-step-2.mp3")
+
+            ask_reset = await http_client.post(
+                "/ask",
+                headers={"X-Share-Token": base_recipe.share_token},
+                data={
+                    "recipe_id": base_recipe.id,
+                    "current_step": "2",
+                    "question_text": "මුල් වට්ටෝරුවට යන්න",
+                },
+            )
+            assert ask_reset.status_code == 200
+            reset_action = ask_reset.json()["ui_actions"][0]
+            assert reset_action["type"] == "reset_recipe"
+            assert reset_action["is_modified"] is False
+            assert (
+                reset_action["steps"][1]["audio_url"]
+                == "http://testserver/audio/recipes/rec-mod-1/step-2.mp3"
+            )
+
+
 def test_sanitize_sinhala_text_replaces_bengali_la():
     assert sanitize_sinhala_text("লුණු තේ හැඳි 1") == "ලුණු තේ හැඳි 1"
     assert sanitize_sinhala_text("ලුණු") == "ලුණු"
