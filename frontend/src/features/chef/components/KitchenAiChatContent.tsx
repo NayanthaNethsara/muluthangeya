@@ -8,6 +8,7 @@ import {
   PlayCircle,
   RotateCcw,
   Send,
+  Sparkles,
   Square,
   X,
 } from "lucide-react";
@@ -53,6 +54,8 @@ export function KitchenAiChatContent({
     handleMicPointerDown,
     handleMicPointerUp,
     handleMicKeyDown,
+    cancelRecording,
+    cancelPendingRequest,
     handleResetOriginal,
   } = chat;
 
@@ -187,11 +190,19 @@ export function KitchenAiChatContent({
 
         {isThinking && (
           <div className="flex items-start">
-            <div className="flex items-center gap-2 rounded-2xl rounded-bl-sm bg-surface px-4 py-3 text-xs text-muted-foreground">
+            <div className="flex items-center gap-2.5 rounded-2xl rounded-bl-sm bg-surface px-4 py-3 text-xs text-muted-foreground">
               <span className="h-2 w-2 rounded-full bg-primary motion-safe:animate-ping" />
               <span className="font-sinhala">
                 සකස් කරමින් පවතී · Updating...
               </span>
+              <button
+                type="button"
+                onClick={cancelPendingRequest}
+                className="font-sinhala ml-1 inline-flex cursor-pointer items-center gap-1 rounded-lg bg-surface-elevated px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-surface-hover"
+              >
+                <Square className="h-2.5 w-2.5 fill-current text-destructive" />
+                <span>නවත්වන්න · Stop</span>
+              </button>
             </div>
           </div>
         )}
@@ -210,6 +221,10 @@ export function KitchenAiChatContent({
       </div>
 
       <div className="shrink-0 px-4 pt-2 pb-4 sm:px-5">
+        <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+          <Sparkles className="h-3 w-3 shrink-0 text-success" />
+          <span className="font-sinhala">ඉක්මන් ප්‍රශ්න · Quick AI prompts</span>
+        </div>
         <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-2.5">
           {AI_QUICK_CHIPS.map((chip) => (
             <button
@@ -217,8 +232,9 @@ export function KitchenAiChatContent({
               type="button"
               disabled={isThinking}
               onClick={() => void submitQuestion({ text: chip.prompt })}
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-surface-elevated px-3 py-1.5 text-xs text-foreground transition-all hover:bg-surface-hover active:scale-95 disabled:opacity-50"
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-surface-elevated px-3 py-1.5 text-xs text-foreground transition-all hover:bg-surface-hover active:scale-95 disabled:opacity-50"
             >
+              <Sparkles className="h-3 w-3 shrink-0 text-success" />
               <span className="font-sinhala font-medium">
                 {chip.sinhalaLabel}
               </span>
@@ -234,9 +250,20 @@ export function KitchenAiChatContent({
           className="mt-1 flex items-center gap-2 pb-[max(0.2rem,env(safe-area-inset-bottom))]"
         >
           {isRecording ? (
-            <div className="font-sinhala flex min-h-11 flex-1 items-center rounded-xl bg-recording-subtle px-3.5 py-2.5 text-xs font-medium text-recording sm:text-sm">
-              අහගෙන ඉන්නවා — නවත්වන්න ඔබන්න
-            </div>
+            <>
+              <div className="font-sinhala flex min-h-11 flex-1 items-center rounded-xl bg-recording-subtle px-3.5 py-2.5 text-xs font-medium text-recording sm:text-sm">
+                අහගෙන ඉන්නවා — නවත්වන්න ඔබන්න
+              </div>
+              <button
+                type="button"
+                onClick={cancelRecording}
+                aria-label="පටිගත කිරීම අවලංගු කරන්න · Cancel recording"
+                title="Cancel recording"
+                className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-surface-elevated text-foreground transition-colors hover:bg-surface-hover"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </>
           ) : (
             <input
               ref={inputRef}
@@ -252,12 +279,21 @@ export function KitchenAiChatContent({
             />
           )}
 
-          {hasText && !isRecording ? (
+          {isThinking ? (
+            <button
+              type="button"
+              onClick={cancelPendingRequest}
+              aria-label="පිළිතුර නවත්වන්න · Stop generating"
+              title="Stop generating"
+              className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-destructive text-destructive-foreground transition-opacity hover:opacity-90"
+            >
+              <Square className="h-4 w-4 fill-current" />
+            </button>
+          ) : hasText && !isRecording ? (
             <button
               type="submit"
-              disabled={isThinking}
               aria-label="Send message"
-              className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-primary text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-primary text-primary-foreground transition-colors hover:bg-primary-hover"
             >
               <Send className="h-4 w-4" />
             </button>
@@ -267,14 +303,13 @@ export function KitchenAiChatContent({
               onPointerDown={handleMicPointerDown}
               onPointerUp={handleMicPointerUp}
               onKeyDown={handleMicKeyDown}
-              disabled={isThinking}
               aria-pressed={isRecording}
               aria-label={
                 isRecording
                   ? "පටිගත කිරීම නවත්වන්න"
                   : "හඬින් ප්‍රශ්නය අහන්න"
               }
-              className={`flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+              className={`flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl transition-colors ${
                 isRecording
                   ? "bg-recording text-recording-foreground"
                   : "bg-primary text-primary-foreground hover:bg-primary-hover"

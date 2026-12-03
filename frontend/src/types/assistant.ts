@@ -30,6 +30,7 @@ export interface AskKitchenAssistantParams {
   currentServings: number;
   questionText?: string;
   audioBlob?: Blob;
+  signal?: AbortSignal;
 }
 
 export interface ChatMessage {

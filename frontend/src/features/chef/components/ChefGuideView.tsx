@@ -14,6 +14,7 @@ import {
   PlayCircle,
   RotateCcw,
   Share2,
+  Sparkles,
   Volume2,
 } from "lucide-react";
 import { MuluthangeyaLogo } from "@/components/brand/MuluthangeyaLogo";
@@ -435,37 +436,64 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
 
           <div className="space-y-3.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+              <div
+                role="group"
+                aria-label="AI quick chat actions"
+                className="no-scrollbar flex items-center gap-1.5 overflow-x-auto py-0.5"
+              >
+                <span className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-surface-subtle px-2.5 text-[11px] font-semibold text-muted-foreground">
+                  <Sparkles className="h-3 w-3 text-success" />
+                  <span className="font-sinhala">AI · ඉක්මන්</span>
+                </span>
                 <button
                   type="button"
+                  title="Ask AI to make this recipe mild"
                   onClick={() =>
                     handleQuickAdjust(
                       "මිරිස් සහ සැර අඩු කරන්න (Make it mild)"
                     )
                   }
-                  className="font-sinhala h-8 shrink-0 cursor-pointer rounded-xl bg-surface-elevated px-2.5 text-xs font-medium text-foreground transition-all hover:bg-surface-hover active:scale-95"
+                  className="font-sinhala inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-surface-card px-2.5 text-xs font-medium text-foreground ring-1 ring-border-strong transition-all hover:bg-surface-hover active:scale-95"
                 >
-                  මිරිස් අඩු · Mild
+                  <Sparkles className="h-3 w-3 shrink-0 text-success" />
+                  <span>මිරිස් අඩු · Mild</span>
                 </button>
                 <button
                   type="button"
+                  title="Ask AI to double the servings"
                   onClick={() =>
                     handleQuickAdjust(
                       "අමුද්‍රව්‍ය ප්‍රමාණය දෙගුණ කරන්න (Double recipe portions)"
                     )
                   }
-                  className="font-sinhala h-8 shrink-0 cursor-pointer rounded-xl bg-surface-elevated px-2.5 text-xs font-medium text-foreground transition-all hover:bg-surface-hover active:scale-95"
+                  className="font-sinhala inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-surface-card px-2.5 text-xs font-medium text-foreground ring-1 ring-border-strong transition-all hover:bg-surface-hover active:scale-95"
                 >
-                  ප්‍රමාණය ×2
+                  <Sparkles className="h-3 w-3 shrink-0 text-success" />
+                  <span>ප්‍රමාණය ×2</span>
                 </button>
                 <button
                   type="button"
+                  title="Ask AI to simplify the Sinhala steps"
                   onClick={() =>
                     handleQuickAdjust("පියවර සරල කරන්න (Simplify steps)")
                   }
-                  className="font-sinhala h-8 shrink-0 cursor-pointer rounded-xl bg-surface-elevated px-2.5 text-xs font-medium text-foreground transition-all hover:bg-surface-hover active:scale-95"
+                  className="font-sinhala inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-surface-card px-2.5 text-xs font-medium text-foreground ring-1 ring-border-strong transition-all hover:bg-surface-hover active:scale-95"
                 >
-                  සරල · Short
+                  <Sparkles className="h-3 w-3 shrink-0 text-success" />
+                  <span>සරල · Short</span>
+                </button>
+                <button
+                  type="button"
+                  title="Ask AI for local Sri Lankan ingredient substitutes"
+                  onClick={() =>
+                    handleQuickAdjust(
+                      "මෙහි අමුද්‍රව්‍ය වෙනුවට ගත හැකි ලංකාවේ ආදේශක මොනවාද?"
+                    )
+                  }
+                  className="font-sinhala inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-surface-card px-2.5 text-xs font-medium text-foreground ring-1 ring-border-strong transition-all hover:bg-surface-hover active:scale-95"
+                >
+                  <Sparkles className="h-3 w-3 shrink-0 text-success" />
+                  <span>ආදේශක? · Swaps</span>
                 </button>
               </div>
 

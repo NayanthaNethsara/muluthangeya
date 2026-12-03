@@ -131,6 +131,8 @@ export function useKitchenAiChat({
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<BlobPart[]>([]);
   const pressStartTimeRef = useRef<number>(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const discardRecordingRef = useRef(false);
 
   const [messages, setMessages] = useState<ChatMessage[]>(() => [
     createWelcomeMessage(recipeId),
@@ -142,6 +144,8 @@ export function useKitchenAiChat({
 
   useEffect(() => {
     return () => {
+      abortControllerRef.current?.abort();
+      discardRecordingRef.current = true;
       if (recorderRef.current && recorderRef.current.state !== "inactive") {
         recorderRef.current.stop();
       }
@@ -173,6 +177,9 @@ export function useKitchenAiChat({
       setErrorMessage(null);
       setIsThinking(true);
 
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
       try {
         const reply = await askKitchenAssistant({
           recipeId,
@@ -181,6 +188,7 @@ export function useKitchenAiChat({
           currentServings,
           questionText: cleanedText,
           audioBlob: params.audioBlob,
+          signal: controller.signal,
         });
 
         let videoMoment: ChatMessage["videoMoment"] | undefined;
@@ -254,12 +262,21 @@ export function useKitchenAiChat({
 
         setMessages((prev) => [...prev, assistantMessage]);
       } catch (error) {
+        if (
+          controller.signal.aborted ||
+          (error instanceof DOMException && error.name === "AbortError")
+        ) {
+          return;
+        }
         setErrorMessage(
           error instanceof Error
             ? error.message
             : "ප්‍රශ්නය යැවීමේදී දෝෂයක් ඇතිවිය. නැවත උත්සාහ කරන්න."
         );
       } finally {
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+        }
         setIsThinking(false);
       }
     },
@@ -306,16 +323,20 @@ export function useKitchenAiChat({
       };
       recorder.onstop = () => {
         const recordedType = recorder.mimeType || mimeType || "audio/webm";
+        const shouldDiscard = discardRecordingRef.current;
+        discardRecordingRef.current = false;
         const audioBlob = new Blob(chunksRef.current, { type: recordedType });
+        chunksRef.current = [];
         stream.getTracks().forEach((track) => track.stop());
         streamRef.current = null;
         recorderRef.current = null;
         setIsRecording(false);
-        if (audioBlob.size > 0) {
+        if (!shouldDiscard && audioBlob.size > 0) {
           void submitQuestion({ audioBlob });
         }
       };
 
+      discardRecordingRef.current = false;
       recorderRef.current = recorder;
       pressStartTimeRef.current = Date.now();
       recorder.start();
@@ -333,6 +354,40 @@ export function useKitchenAiChat({
       recorderRef.current.stop();
     }
   }
+
+  function cancelRecording() {
+    discardRecordingRef.current = true;
+    if (recorderRef.current && recorderRef.current.state !== "inactive") {
+      recorderRef.current.stop();
+    } else {
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+      chunksRef.current = [];
+      setIsRecording(false);
+    }
+  }
+
+  const cancelPendingRequest = useCallback(() => {
+    if (!abortControllerRef.current) {
+      return;
+    }
+    abortControllerRef.current.abort();
+    abortControllerRef.current = null;
+    setIsThinking(false);
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `stopped-${Date.now()}`,
+        role: "assistant",
+        textSi: "පිළිතුර නවත්වන ලදී.",
+        textEn: "Stopped.",
+        timestamp: new Date().toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+      },
+    ]);
+  }, []);
 
   function handleMicPointerDown() {
     if (isRecording) {
@@ -419,6 +474,8 @@ export function useKitchenAiChat({
     handleMicPointerDown,
     handleMicPointerUp,
     handleMicKeyDown,
+    cancelRecording,
+    cancelPendingRequest,
     handleResetOriginal,
   };
 }

@@ -14,8 +14,14 @@ export async function askKitchenAssistant(
     formData.append("question_text", params.questionText.trim());
   }
   if (params.audioBlob) {
-    const extension = params.audioBlob.type.includes("mp4") ? "mp4" : "webm";
-    formData.append("audio", params.audioBlob, `question.${extension}`);
+    const baseMimeType =
+      (params.audioBlob.type || "audio/webm").split(";")[0].trim() ||
+      "audio/webm";
+    const extension = baseMimeType.includes("mp4") ? "mp4" : "webm";
+    const normalizedBlob = new Blob([params.audioBlob], {
+      type: baseMimeType,
+    });
+    formData.append("audio", normalizedBlob, `question.${extension}`);
   }
 
   return requestJson<AskResponse>("/ask", {
@@ -24,5 +30,6 @@ export async function askKitchenAssistant(
       "X-Share-Token": params.shareToken,
     },
     body: formData,
+    signal: params.signal,
   });
 }
