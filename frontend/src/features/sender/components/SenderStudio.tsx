@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { AlertCircle, ArrowRight, ClipboardPaste, Link2, X } from "lucide-react";
+import { MuluthangeyaLogo } from "@/components/brand/MuluthangeyaLogo";
 import { LoginForm } from "@/features/auth/components/LoginForm";
 import { useAuthSession } from "@/features/auth/hooks/useAuthSession";
 import { useSenderStudio } from "@/features/sender/hooks/useSenderStudio";
@@ -76,13 +77,8 @@ export function SenderStudio() {
   return (
     <div className="flex min-h-dvh flex-col justify-between bg-background text-foreground">
       <header className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4 pt-5 pb-2 sm:px-6">
-        <div className="flex items-center gap-2">
-          <span className="text-base font-bold tracking-tight text-foreground">
-            Muluthangeya
-          </span>
-          <span className="font-sinhala text-xs font-medium text-muted-foreground">
-            · මුළුතැන්ගෙය
-          </span>
+        <div className="flex items-center">
+          <MuluthangeyaLogo className="h-10 w-auto sm:h-11" />
         </div>
 
         <div className="flex items-center gap-3">

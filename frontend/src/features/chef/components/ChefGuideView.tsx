@@ -16,6 +16,7 @@ import {
   Share2,
   Volume2,
 } from "lucide-react";
+import { MuluthangeyaLogo } from "@/components/brand/MuluthangeyaLogo";
 import { SinhalaAudioPlayer } from "@/components/media/SinhalaAudioPlayer";
 import { YouTubePlayer } from "@/components/media/YouTubePlayer";
 import { useChefGuide } from "@/features/chef/hooks/useChefGuide";
@@ -222,13 +223,23 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
     <div lang="si" className="min-h-dvh bg-background pb-24 text-foreground">
       <header className="sticky top-0 z-30 bg-background/90 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-4 sm:px-6">
-          <Link
-            href="/"
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-surface-elevated px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>New Video</span>
-          </Link>
+          <div className="flex items-center gap-2.5">
+            <Link
+              href="/"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-surface-elevated px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">New Video</span>
+            </Link>
+
+            <Link
+              href="/"
+              aria-label="Muluthangeya"
+              className="inline-flex items-center"
+            >
+              <MuluthangeyaLogo className="h-8 w-auto sm:h-9" />
+            </Link>
+          </div>
 
           <div className="flex items-center gap-1.5">
             <a

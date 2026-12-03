@@ -2,6 +2,7 @@
 
 import { FormEvent, useId, useState } from "react";
 import { AlertCircle } from "lucide-react";
+import { MuluthangeyaLogo } from "@/components/brand/MuluthangeyaLogo";
 import { loginDemoUser } from "@/services/auth.service";
 
 interface LoginFormProps {
@@ -44,13 +45,8 @@ export function LoginForm({ onLoginSuccess }: LoginFormProps) {
   return (
     <div className="flex min-h-dvh flex-col justify-between bg-background text-foreground">
       <header className="mx-auto flex w-full max-w-3xl items-center justify-between px-4 pt-5 pb-2 sm:px-6">
-        <div className="flex items-center gap-2">
-          <span className="text-base font-bold tracking-tight text-foreground">
-            Muluthangeya
-          </span>
-          <span className="font-sinhala text-xs font-medium text-muted-foreground">
-            · මුළුතැන්ගෙය
-          </span>
+        <div className="flex items-center">
+          <MuluthangeyaLogo className="h-10 w-auto sm:h-11" />
         </div>
       </header>
 

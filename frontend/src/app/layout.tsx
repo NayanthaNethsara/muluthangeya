@@ -19,6 +19,9 @@ export const metadata: Metadata = {
   description:
     "Turn English YouTube cooking videos into voice-first Sinhala kitchen guides with metric measurements and local ingredient equivalents.",
   referrer: "strict-origin-when-cross-origin",
+  icons: {
+    icon: "/muluthangeya-logo.png",
+  },
 };
 
 export default function RootLayout({
