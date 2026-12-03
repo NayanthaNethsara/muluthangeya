@@ -1408,6 +1408,14 @@ def test_lookup_kitchen_kb_finds_substitutions_and_equipment():
     assert buttermilk["matches"]
     assert any("මුදවපු කිරි" in item["guidance_si"] for item in buttermilk["matches"])
 
+    tahini = lookup_kitchen_kb(rules, "tahini", category="substitution")
+    assert tahini["matches"]
+    assert any("තල" in item["guidance_si"] for item in tahini["matches"])
+
+    baguette = lookup_kitchen_kb(rules, "baguette", category="substitution")
+    assert baguette["matches"]
+    assert any("පාන්" in item["guidance_si"] for item in baguette["matches"])
+
     oven = lookup_kitchen_kb(rules, "no oven", category="equipment")
     assert oven["matches"]
     assert any(item["section"] == "equipment" for item in oven["matches"])
