@@ -2,6 +2,7 @@ from app.core.config import Settings, create_genai_client, load_settings
 from app.core.exceptions import (
     AppError,
     BadRequestError,
+    ForbiddenError,
     NotFoundError,
     PayloadTooLargeError,
     UnauthorizedError,
@@ -11,6 +12,7 @@ from app.core.exceptions import (
 __all__ = [
     "AppError",
     "BadRequestError",
+    "ForbiddenError",
     "NotFoundError",
     "PayloadTooLargeError",
     "Settings",

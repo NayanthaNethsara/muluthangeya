@@ -17,6 +17,7 @@ from app.schemas import (
     LocalizedStep,
     RecipeResponse,
     extract_youtube_video_id,
+    generate_share_token,
 )
 from app.services.tts_service import SpeechService, call_with_retry
 
@@ -217,6 +218,7 @@ class RecipePipeline:
 
             recipe = RecipeResponse(
                 id=recipe_id,
+                share_token=generate_share_token(),
                 youtube_url=youtube_url,
                 youtube_video_id=video_id,
                 title_en=extracted.title_en,

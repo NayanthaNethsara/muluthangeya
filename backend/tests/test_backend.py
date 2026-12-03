@@ -572,10 +572,29 @@ async def test_fastapi_routes_end_to_end(tmp_path, monkeypatch):
             job_data = job_status.json()
             assert job_data["status"] == "COMPLETED"
             recipe_id = job_data["recipe_id"]
+            share_token = job_data["share_token"]
+            assert share_token
 
-            recipe_response = await http_client.get(f"/recipes/{recipe_id}")
+            assert (await http_client.get(f"/recipes/{recipe_id}")).status_code == 403
+            assert (
+                await http_client.get(
+                    f"/recipes/{recipe_id}",
+                    params={"token": "wrong-token"},
+                )
+            ).status_code == 403
+
+            recipe_response = await http_client.get(
+                f"/recipes/{recipe_id}",
+                params={"token": share_token},
+            )
             assert recipe_response.status_code == 200
             assert recipe_response.json()["title_si"] == "තක්කාලි සුප්"
+            assert (
+                await http_client.get(
+                    f"/recipes/{recipe_id}",
+                    headers={"X-Share-Token": share_token},
+                )
+            ).status_code == 200
 
             recipes_list_response = await http_client.get(
                 "/recipes",
@@ -585,7 +604,7 @@ async def test_fastapi_routes_end_to_end(tmp_path, monkeypatch):
             listed_ids = [item["id"] for item in recipes_list_response.json()]
             assert recipe_id in listed_ids
 
-            ask_text = await http_client.post(
+            ask_missing_token = await http_client.post(
                 "/ask",
                 data={
                     "recipe_id": recipe_id,
@@ -593,11 +612,34 @@ async def test_fastapi_routes_end_to_end(tmp_path, monkeypatch):
                     "question_text": "ලුණු කොච්චර දාන්නද?",
                 },
             )
+            assert ask_missing_token.status_code == 403
+
+            ask_wrong_token = await http_client.post(
+                "/ask",
+                data={
+                    "recipe_id": recipe_id,
+                    "current_step": "1",
+                    "question_text": "ලුණු කොච්චර දාන්නද?",
+                    "share_token": "wrong-token",
+                },
+            )
+            assert ask_wrong_token.status_code == 403
+
+            ask_text = await http_client.post(
+                "/ask",
+                data={
+                    "recipe_id": recipe_id,
+                    "current_step": "1",
+                    "question_text": "ලුණු කොච්චර දාන්නද?",
+                    "share_token": share_token,
+                },
+            )
             assert ask_text.status_code == 200
             assert ask_text.json()["answer_audio_url"].endswith(".mp3")
 
             ask_audio = await http_client.post(
                 "/ask",
+                headers={"X-Share-Token": share_token},
                 data={"recipe_id": recipe_id, "current_step": "1"},
                 files={"audio": ("question.webm", b"webm-audio-bytes", "audio/webm")},
             )
@@ -613,9 +655,11 @@ async def test_fastapi_routes_end_to_end(tmp_path, monkeypatch):
             cached_data = cached_job.json()
             assert cached_data["status"] == "COMPLETED"
             assert cached_data["recipe_id"] == recipe_id
+            assert cached_data["share_token"] == share_token
 
             oversized_ask = await http_client.post(
                 "/ask",
+                headers={"X-Share-Token": share_token},
                 data={"recipe_id": recipe_id, "current_step": "1"},
                 files={
                     "audio": (
@@ -637,10 +681,64 @@ async def test_fastapi_routes_end_to_end(tmp_path, monkeypatch):
             )
             assert delete_response.status_code == 204
             assert not (audio_dir / "recipes" / recipe_id).exists()
-            assert (await http_client.get(f"/recipes/{recipe_id}")).status_code == 404
+            assert (
+                await http_client.get(
+                    f"/recipes/{recipe_id}",
+                    headers={"X-Share-Token": share_token},
+                )
+            ).status_code == 404
             assert (
                 await http_client.delete(f"/recipes/{recipe_id}", headers=auth_headers)
             ).status_code == 404
+
+
+def test_sqlite_migration_backfills_share_token(tmp_path):
+    import sqlite3
+
+    db_path = str(tmp_path / "legacy.db")
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            """
+            CREATE TABLE recipes (
+                id TEXT PRIMARY KEY,
+                youtube_url TEXT NOT NULL,
+                youtube_video_id TEXT NOT NULL,
+                title_en TEXT NOT NULL,
+                title_si TEXT NOT NULL,
+                base_servings INTEGER NOT NULL,
+                cooking_method TEXT NOT NULL,
+                ingredients_json TEXT NOT NULL,
+                ingredients_spoken_script_si TEXT NOT NULL,
+                ingredients_audio_url TEXT NOT NULL,
+                steps_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO recipes VALUES (
+                'legacy-1',
+                'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+                'dQw4w9WgXcQ',
+                'Legacy Dish',
+                'පැරණි වට්ටෝරුව',
+                2,
+                'boiling',
+                '[]',
+                'අමුද්‍රව්‍ය',
+                'http://testserver/audio/recipes/legacy-1/ingredients.mp3',
+                '[]',
+                '2026-12-01T00:00:00Z'
+            )
+            """
+        )
+
+    database = SQLiteDatabase(db_path)
+    database.initialize()
+    recipe = RecipeRepository(database).get_by_id("legacy-1")
+    assert recipe is not None
+    assert len(recipe.share_token) >= 24
 
 
 def test_sanitize_sinhala_text_replaces_bengali_la():

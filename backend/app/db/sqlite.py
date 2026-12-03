@@ -1,3 +1,4 @@
+import secrets
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -44,6 +45,7 @@ class SQLiteDatabase:
                 """
                 CREATE TABLE IF NOT EXISTS recipes (
                     id TEXT PRIMARY KEY,
+                    share_token TEXT NOT NULL DEFAULT '',
                     youtube_url TEXT NOT NULL,
                     youtube_video_id TEXT NOT NULL,
                     title_en TEXT NOT NULL,
@@ -58,6 +60,24 @@ class SQLiteDatabase:
                 )
                 """
             )
+            columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(recipes)").fetchall()
+            }
+            if "share_token" not in columns:
+                connection.execute(
+                    "ALTER TABLE recipes ADD COLUMN share_token TEXT NOT NULL DEFAULT ''"
+                )
+
+            missing_token_rows = connection.execute(
+                "SELECT id FROM recipes WHERE share_token IS NULL OR share_token = ''"
+            ).fetchall()
+            for row in missing_token_rows:
+                connection.execute(
+                    "UPDATE recipes SET share_token = ? WHERE id = ?",
+                    (secrets.token_urlsafe(24), row["id"]),
+                )
+
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_recipes_youtube_video_id ON recipes (youtube_video_id)"
             )

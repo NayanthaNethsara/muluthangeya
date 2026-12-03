@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Header, Query
 
 from app.api.dependencies import get_recipe_service, require_sender_auth
 from app.schemas import RecipeResponse
@@ -22,9 +22,11 @@ async def read_recent_recipes(
 @router.get("/{recipe_id}", response_model=RecipeResponse)
 async def read_recipe(
     recipe_id: str,
+    token: str | None = Query(default=None),
+    x_share_token: str | None = Header(default=None, alias="X-Share-Token"),
     recipe_service: RecipeService = Depends(get_recipe_service),
 ) -> RecipeResponse:
-    return recipe_service.get_recipe(recipe_id)
+    return recipe_service.get_recipe(recipe_id, share_token=x_share_token or token)
 
 
 @router.delete(

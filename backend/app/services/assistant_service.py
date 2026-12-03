@@ -1,9 +1,10 @@
 from typing import Any
 
 from app.core.config import Settings
-from app.core.exceptions import BadRequestError, NotFoundError, PayloadTooLargeError
+from app.core.exceptions import BadRequestError, ForbiddenError, PayloadTooLargeError
 from app.repositories import RecipeRepository
 from app.schemas import AskResponse, UiAction
+from app.services.recipe_service import verify_recipe_share_token
 
 
 class AssistantService:
@@ -26,10 +27,13 @@ class AssistantService:
         question_text: str | None,
         audio_bytes: bytes | None,
         audio_mime_type: str | None,
+        share_token: str | None = None,
     ) -> AskResponse:
+        if not (share_token or "").strip():
+            raise ForbiddenError("Valid share token is required.")
+
         recipe = self._recipe_repository.get_by_id(recipe_id)
-        if recipe is None:
-            raise NotFoundError("Recipe not found.")
+        verify_recipe_share_token(recipe, share_token)
 
         if audio_bytes is not None and len(audio_bytes) > self._settings.max_ask_audio_bytes:
             raise PayloadTooLargeError(

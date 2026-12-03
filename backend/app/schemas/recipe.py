@@ -1,7 +1,12 @@
+import secrets
 from enum import Enum
 from typing import Literal
 
 from pydantic import BaseModel, Field
+
+
+def generate_share_token() -> str:
+    return secrets.token_urlsafe(24)
 
 IngredientCategory = Literal[
     "protein",
@@ -34,6 +39,7 @@ class JobResponse(BaseModel):
     youtube_url: str
     status: JobStatus
     recipe_id: str | None = None
+    share_token: str | None = None
     error_message: str | None = None
     created_at: str
     updated_at: str
@@ -61,6 +67,7 @@ class LocalizedStep(BaseModel):
 
 class RecipeResponse(BaseModel):
     id: str
+    share_token: str = Field(default_factory=generate_share_token)
     youtube_url: str
     youtube_video_id: str
     title_en: str

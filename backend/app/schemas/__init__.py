@@ -8,6 +8,7 @@ from app.schemas.recipe import (
     LocalizedIngredient,
     LocalizedStep,
     RecipeResponse,
+    generate_share_token,
 )
 from app.schemas.youtube import (
     ALLOWED_YOUTUBE_HOSTS,
@@ -33,4 +34,5 @@ __all__ = [
     "YOUTUBE_VIDEO_ID_PATTERN",
     "build_youtube_timestamp_url",
     "extract_youtube_video_id",
+    "generate_share_token",
 ]

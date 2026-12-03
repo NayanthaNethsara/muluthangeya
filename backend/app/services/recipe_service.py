@@ -1,7 +1,23 @@
-from app.core.exceptions import NotFoundError, ValidationError
+import hmac
+
+from app.core.exceptions import ForbiddenError, NotFoundError, ValidationError
 from app.repositories import JobRepository, RecipeRepository
 from app.schemas import JobResponse, RecipeResponse, extract_youtube_video_id
 from app.services.storage_service import StorageService
+
+
+def verify_recipe_share_token(
+    recipe: RecipeResponse | None,
+    share_token: str | None,
+) -> RecipeResponse:
+    cleaned_token = (share_token or "").strip()
+    if not cleaned_token:
+        raise ForbiddenError("Valid share token is required.")
+    if recipe is None:
+        raise NotFoundError("Recipe not found.")
+    if not hmac.compare_digest(recipe.share_token, cleaned_token):
+        raise ForbiddenError("Invalid share token.")
+    return recipe
 
 
 class RecipeService:
@@ -34,6 +50,7 @@ class RecipeService:
                 completed_job = self._job_repository.create_completed(
                     cleaned_url,
                     cached_recipe.id,
+                    share_token=cached_recipe.share_token,
                 )
                 return completed_job, False
         pending_job = self._job_repository.create(cleaned_url)
@@ -45,11 +62,11 @@ class RecipeService:
             raise NotFoundError("Job not found.")
         return job
 
-    def get_recipe(self, recipe_id: str) -> RecipeResponse:
+    def get_recipe(self, recipe_id: str, share_token: str | None) -> RecipeResponse:
+        if not (share_token or "").strip():
+            raise ForbiddenError("Valid share token is required.")
         recipe = self._recipe_repository.get_by_id(recipe_id)
-        if recipe is None:
-            raise NotFoundError("Recipe not found.")
-        return recipe
+        return verify_recipe_share_token(recipe, share_token)
 
     def list_recent_recipes(self, limit: int = 12) -> list[RecipeResponse]:
         return self._recipe_repository.list_recent(limit=limit)

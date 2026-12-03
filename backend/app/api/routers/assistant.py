@@ -1,6 +1,6 @@
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, UploadFile
 
 from app.api.dependencies import (
     get_assistant_service,
@@ -20,6 +20,8 @@ async def ask_kitchen_assistant(
     current_step: int = Form(0),
     current_servings: int | None = Form(None),
     question_text: str | None = Form(None),
+    share_token: str | None = Form(None),
+    x_share_token: str | None = Header(default=None, alias="X-Share-Token"),
     audio: UploadFile | None = File(None),
     assistant_service: AssistantService = Depends(get_assistant_service),
     chef_graph: Any = Depends(get_chef_graph),
@@ -39,4 +41,5 @@ async def ask_kitchen_assistant(
         question_text=question_text,
         audio_bytes=audio_bytes,
         audio_mime_type=audio_mime_type,
+        share_token=x_share_token or share_token,
     )

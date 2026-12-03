@@ -2,14 +2,21 @@ import json
 from typing import Any
 
 from app.db.sqlite import SQLiteDatabase
-from app.schemas import LocalizedIngredient, LocalizedStep, RecipeResponse
+from app.schemas import (
+    LocalizedIngredient,
+    LocalizedStep,
+    RecipeResponse,
+    generate_share_token,
+)
 
 
 def _row_to_recipe(row: dict[str, Any]) -> RecipeResponse:
     raw_ingredients: list[dict[str, Any]] = json.loads(row["ingredients_json"])
     raw_steps: list[dict[str, Any]] = json.loads(row["steps_json"])
+    stored_token = row.get("share_token") or generate_share_token()
     return RecipeResponse(
         id=row["id"],
+        share_token=stored_token,
         youtube_url=row["youtube_url"],
         youtube_video_id=row["youtube_video_id"],
         title_en=row["title_en"],
@@ -42,12 +49,13 @@ class RecipeRepository:
         self._database.execute(
             """
             INSERT INTO recipes (
-                id, youtube_url, youtube_video_id, title_en, title_si, base_servings,
+                id, share_token, youtube_url, youtube_video_id, title_en, title_si, base_servings,
                 cooking_method, ingredients_json, ingredients_spoken_script_si,
                 ingredients_audio_url, steps_json, created_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET
+                share_token = EXCLUDED.share_token,
                 youtube_url = EXCLUDED.youtube_url,
                 youtube_video_id = EXCLUDED.youtube_video_id,
                 title_en = EXCLUDED.title_en,
@@ -62,6 +70,7 @@ class RecipeRepository:
             """,
             (
                 recipe.id,
+                recipe.share_token,
                 recipe.youtube_url,
                 recipe.youtube_video_id,
                 recipe.title_en,

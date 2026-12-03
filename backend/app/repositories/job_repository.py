@@ -33,7 +33,12 @@ class JobRepository:
             updated_at=now,
         )
 
-    def create_completed(self, youtube_url: str, recipe_id: str) -> JobResponse:
+    def create_completed(
+        self,
+        youtube_url: str,
+        recipe_id: str,
+        share_token: str | None = None,
+    ) -> JobResponse:
         job_id = uuid4().hex[:12]
         now = _utc_now_iso()
         self._database.execute(
@@ -48,6 +53,7 @@ class JobRepository:
             youtube_url=youtube_url,
             status=JobStatus.COMPLETED,
             recipe_id=recipe_id,
+            share_token=share_token,
             created_at=now,
             updated_at=now,
         )
@@ -73,7 +79,15 @@ class JobRepository:
         )
 
     def get_by_id(self, job_id: str) -> JobResponse | None:
-        row = self._database.fetch_one("SELECT * FROM jobs WHERE id = ?", (job_id,))
+        row = self._database.fetch_one(
+            """
+            SELECT jobs.*, recipes.share_token AS share_token
+            FROM jobs
+            LEFT JOIN recipes ON jobs.recipe_id = recipes.id
+            WHERE jobs.id = ?
+            """,
+            (job_id,),
+        )
         if row is None:
             return None
         return JobResponse(
@@ -81,6 +95,7 @@ class JobRepository:
             youtube_url=row["youtube_url"],
             status=JobStatus(row["status"]),
             recipe_id=row["recipe_id"],
+            share_token=row["share_token"],
             error_message=row["error_message"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
