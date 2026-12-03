@@ -1,6 +1,6 @@
 import asyncio
 import logging
-import re
+import unicodedata
 from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
@@ -33,7 +33,6 @@ from app.schemas import (
 from app.services.tts_service import SpeechService, call_with_retry
 
 logger = logging.getLogger(__name__)
-FOREIGN_INDIC_PATTERN = re.compile(r"[\u0900-\u0D7F]")
 
 
 class ExtractedIngredient(BaseModel):
@@ -80,11 +79,19 @@ def sanitize_sinhala_text(text: str) -> str:
     return text.replace("\u09b2", "\u0dbd")
 
 
-def contains_foreign_indic_script(text: str) -> bool:
-    return bool(FOREIGN_INDIC_PATTERN.search(text or ""))
+def contains_foreign_script(text: str) -> bool:
+    for char in text or "":
+        code = ord(char)
+        if 0x0D80 <= code <= 0x0DFF:
+            continue
+        if "A" <= char <= "Z" or "a" <= char <= "z":
+            continue
+        if unicodedata.category(char)[:1] in ("L", "M"):
+            return True
+    return False
 
 
-def _payload_has_foreign_indic(payload: LocalizedRecipePayload) -> bool:
+def _payload_has_foreign_script(payload: LocalizedRecipePayload) -> bool:
     candidates = [
         payload.title_si,
         payload.summary_si,
@@ -96,7 +103,7 @@ def _payload_has_foreign_indic(payload: LocalizedRecipePayload) -> bool:
         *[step.written_si for step in payload.steps],
         *[step.spoken_script_si for step in payload.steps],
     ]
-    return any(contains_foreign_indic_script(value) for value in candidates)
+    return any(contains_foreign_script(value) for value in candidates)
 
 
 def _sanitize_localized_payload(
@@ -242,8 +249,8 @@ class RecipePipeline:
             LocalizedRecipePayload.model_validate_json(response.text)
         )
 
-        if _payload_has_foreign_indic(payload):
-            logger.warning("Foreign Indic script detected in localized recipe; running repair pass.")
+        if _payload_has_foreign_script(payload):
+            logger.warning("Foreign script characters detected in localized recipe; running repair pass.")
 
             async def _invoke_repair():
                 return await active_client.aio.models.generate_content(

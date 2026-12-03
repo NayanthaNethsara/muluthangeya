@@ -34,7 +34,15 @@
     "Pandan leaf": "රම්පේ",
     "Garlic cloves": "සුදුළූණු බික්",
     "Pinch": "ඇඟිලි තුඩක පමණ / ස්වල්පයක්",
-    "Al dente": "ඇතුළත තරමක් තද ගතියට තැම්බුණු"
+    "Al dente": "ඇතුළත තරමක් තද ගතියට තැම්බුණු",
+    "Cumin / Cumin seeds": "සූදුරු / සූදුරු ඇට",
+    "Coriander seeds / Ground coriander": "කොත්තමල්ලි ඇට / කොත්තමල්ලි කුඩු",
+    "Caraway seeds": "සූදුරු හෝ මාදුරු ඇට",
+    "Paprika / Smoked paprika": "පැප්‍රිකා කුඩු (හෝ බැදපු මිරිස් කුඩු)",
+    "Feta cheese": "ෆෙටා චීස් (හෝ පනීර්)",
+    "Bell pepper / Roasted red pepper": "බෙල් පෙපර් (හෝ මාළු මිරිස්)",
+    "Harissa paste": "හරිස්සා පේස්ට් (හෝ කොච්චි මිරිස් සෝස්)",
+    "Crushed tomatoes / Canned tomatoes": "අඹරාගත් තක්කාලි (හෝ ටින් කළ තක්කාලි)"
   },
   "scaling_physics": {
     "linear_categories": ["protein", "liquid", "produce", "grain", "fat", "other"],

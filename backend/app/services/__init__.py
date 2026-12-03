@@ -2,7 +2,7 @@ from app.services.assistant_service import AssistantService
 from app.services.auth_service import AuthService
 from app.services.recipe_pipeline import (
     RecipePipeline,
-    contains_foreign_indic_script,
+    contains_foreign_script,
     sanitize_sinhala_text,
 )
 from app.services.recipe_service import RecipeService
@@ -16,7 +16,7 @@ __all__ = [
     "RecipeService",
     "SpeechService",
     "StorageService",
-    "contains_foreign_indic_script",
+    "contains_foreign_script",
     "encode_audio_to_mp3",
     "prepare_tts_script",
     "sanitize_sinhala_text",

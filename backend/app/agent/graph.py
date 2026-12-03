@@ -25,7 +25,7 @@ from app.repositories import (
     apply_version_to_recipe,
 )
 from app.schemas import LocalizedIngredient, LocalizedStep
-from app.services.recipe_pipeline import contains_foreign_indic_script, sanitize_sinhala_text
+from app.services.recipe_pipeline import contains_foreign_script, sanitize_sinhala_text
 from app.services.tts_service import SpeechService, call_with_retry, prepare_tts_script
 
 MAX_HISTORY_MESSAGES = 12
@@ -106,7 +106,7 @@ def _sanitize_modified_payload(payload: ModifiedRecipePayload) -> ModifiedRecipe
     )
 
 
-def _modified_payload_has_foreign_indic(payload: ModifiedRecipePayload) -> bool:
+def _modified_payload_has_foreign_script(payload: ModifiedRecipePayload) -> bool:
     candidates = [
         payload.ingredients_spoken_script_si,
         payload.homeowner_note or "",
@@ -117,7 +117,7 @@ def _modified_payload_has_foreign_indic(payload: ModifiedRecipePayload) -> bool:
         *[step.written_si for step in payload.steps],
         *[step.spoken_script_si for step in payload.steps],
     ]
-    return any(contains_foreign_indic_script(value) for value in candidates)
+    return any(contains_foreign_script(value) for value in candidates)
 
 
 def _merge_badge(existing: list[str], new_badge: str) -> list[str]:
@@ -247,7 +247,7 @@ def build_chef_graph(
         payload = _sanitize_modified_payload(
             ModifiedRecipePayload.model_validate_json(response.text)
         )
-        if _modified_payload_has_foreign_indic(payload):
+        if _modified_payload_has_foreign_script(payload):
             async def _invoke_repair():
                 return await active_client.aio.models.generate_content(
                     model=settings.gemini_text_model,
@@ -590,6 +590,23 @@ def build_chef_graph(
             raw_reply = response.text or ""
 
         cleaned_reply = _clean_spoken_sinhala(raw_reply)
+        if contains_foreign_script(cleaned_reply):
+            async def _invoke_reply_repair():
+                return await active_client.aio.models.generate_content(
+                    model=settings.gemini_text_model,
+                    contents=(
+                        "The Sinhala reply below contains leaked non-Sinhala foreign characters "
+                        "(or Latin letters). Rewrite ONLY those leaked words into pure, natural "
+                        "spoken Sri Lankan Sinhala Unicode script. Keep plain text only, 2 to 4 "
+                        "short sentences, no markdown or emojis:\n\n"
+                        f"{cleaned_reply}"
+                    ),
+                    config=types.GenerateContentConfig(temperature=0.1),
+                )
+
+            repaired_reply = await call_with_retry(_invoke_reply_repair)
+            if getattr(repaired_reply, "text", None):
+                cleaned_reply = _clean_spoken_sinhala(repaired_reply.text)
         updated_history = [
             *chat_history,
             {"role": "user", "text": user_history_text},

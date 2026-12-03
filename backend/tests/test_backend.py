@@ -35,7 +35,7 @@ from app.services import (
     RecipePipeline,
     SpeechService,
     StorageService,
-    contains_foreign_indic_script,
+    contains_foreign_script,
     encode_audio_to_mp3,
     prepare_tts_script,
     sanitize_sinhala_text,
@@ -1084,13 +1084,140 @@ def test_sanitize_sinhala_text_replaces_bengali_la():
 
 
 def test_script_purity_and_tts_preparation():
-    assert contains_foreign_indic_script("चिंच एकක්")
-    assert contains_foreign_indic_script("লුණු")
-    assert not contains_foreign_indic_script("සුදුළූණු බික් හයක්")
+    assert contains_foreign_script("බිצים")
+    assert contains_foreign_script("بيض")
+    assert contains_foreign_script("चिंच एकක්")
+    assert contains_foreign_script("লුණු")
+    assert not contains_foreign_script("සුදුළූණු බික් හයක්")
+    assert not contains_foreign_script("ක්‍රීම් සුදුළූණු ග්‍රෑම් 250")
     assert (
-        prepare_tts_script("ලුණු / ගම්මිරිස් (ස්වල්පයක්) දාන්න.")
-        == "ලුණු හෝ ගම්මිරිස්, ස්වල්පයක්, දාන්න."
+        prepare_tts_script("ලුණු / ගම්මිරිස් (ස්වල්පයක්) <pause> දාන්න.")
+        == "ලුණු හෝ ගම්මිරිස්, ස්වල්පයක්, pause දාන්න."
     )
+
+
+@pytest.mark.asyncio
+async def test_gemini_tts_uses_speech_metadata_without_prompt_bleed(tmp_path, monkeypatch):
+    audio_dir = tmp_path / "audio"
+    monkeypatch.setenv("LOCAL_AUDIO_DIR", str(audio_dir))
+    monkeypatch.setenv("S3_BUCKET_NAME", "")
+    monkeypatch.setenv("PUBLIC_API_BASE_URL", "http://testserver")
+    monkeypatch.setenv("TTS_PROVIDER", "gemini")
+
+    captured = {}
+
+    async def capture_tts_call(**kwargs):
+        captured["contents"] = kwargs["contents"]
+        captured["config"] = kwargs["config"]
+        return _make_tts_response()
+
+    settings = load_settings()
+    speech_service = SpeechService(
+        settings,
+        StorageService(settings),
+        genai_client=_MockGenAIClient(capture_tts_call),
+    )
+    await speech_service.synthesize_sinhala_speech(
+        "පෑන් එකට ඔලිව් තෙල් ටික දාන්න.",
+        "recipes/tts-meta-1/step-1.mp3",
+    )
+
+    content = captured["contents"]
+    assert len(content.parts) == 1
+    part = content.parts[0]
+    assert part.text == "පෑන් එකට ඔලිව් තෙල් ටික දාන්න."
+    for forbidden_word in ("Speak", "Pronounce", "Kathika"):
+        assert forbidden_word not in part.text
+    assert part.speech_metadata is not None
+    assert part.speech_metadata.style == "calm, warm, clear"
+
+
+@pytest.mark.asyncio
+async def test_localize_recipe_repairs_hebrew_leak(tmp_path, monkeypatch):
+    db_path = str(tmp_path / "repair.db")
+    monkeypatch.setenv("LOCAL_AUDIO_DIR", str(tmp_path / "audio"))
+    monkeypatch.setenv("S3_BUCKET_NAME", "")
+    settings = load_settings(database_path=db_path)
+    database = SQLiteDatabase(db_path)
+    database.initialize()
+
+    calls = {"count": 0}
+
+    async def fake_generate_content(**kwargs):
+        calls["count"] += 1
+        summary = (
+            "තක්කාලි සෝස් එකක බිצים තම්බා හදන රසවත් කෑමකි."
+            if calls["count"] == 1
+            else "තක්කාලි සෝස් එකක බිත්තර තම්බා හදන රසවත් කෑමකි."
+        )
+        payload = {
+            "title_si": "ෂක්ෂුකා",
+            "summary_si": summary,
+            "ingredients_spoken_script_si": "බිත්තර පහක් සහ තක්කාලි ගන්න.",
+            "ingredients": [
+                {
+                    "id": "ing-1",
+                    "name_si": "බිත්තර",
+                    "original_name_en": "Eggs",
+                    "quantity": 5.0,
+                    "unit": "whole",
+                    "display_quantity_si": "5",
+                    "category": "protein",
+                    "is_estimated": False,
+                    "substitution_note_si": None,
+                }
+            ],
+            "steps": [
+                {
+                    "step_number": 1,
+                    "stage_label_si": "බිත්තර දැමීම",
+                    "written_si": "බිත්තර කඩා දමන්න.",
+                    "spoken_script_si": "බිත්තර ටික කඩා දාන්න.",
+                    "written_en": "Crack in the eggs.",
+                    "timestamp_seconds": 60,
+                }
+            ],
+        }
+        return SimpleNamespace(text=json.dumps(payload, ensure_ascii=False))
+
+    from app.services.recipe_pipeline import ExtractedIngredient, ExtractedRecipe, ExtractedStep
+
+    extracted = ExtractedRecipe(
+        title_en="Shakshuka",
+        base_servings=4,
+        cooking_method="simmering",
+        ingredients=[
+            ExtractedIngredient(
+                name_en="Eggs",
+                quantity=5.0,
+                unit="whole",
+                category="protein",
+                is_estimated=False,
+            )
+        ],
+        steps=[
+            ExtractedStep(
+                step_number=1,
+                stage_label_en="Add Eggs",
+                instruction_en="Crack in the eggs.",
+                timestamp_seconds=60,
+            )
+        ],
+    )
+
+    storage = StorageService(settings)
+    client = _MockGenAIClient(fake_generate_content)
+    pipeline = RecipePipeline(
+        settings=settings,
+        job_repository=JobRepository(database),
+        recipe_repository=RecipeRepository(database),
+        speech_service=SpeechService(settings, storage, genai_client=client),
+        genai_client=client,
+    )
+    localized = await pipeline.localize_recipe_to_sinhala(extracted, {})
+    assert calls["count"] == 2
+    assert not contains_foreign_script(localized.summary_si)
+    assert "බිත්තර" in localized.summary_si
 
 
 @pytest.mark.asyncio
