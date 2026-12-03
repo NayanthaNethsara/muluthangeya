@@ -11,6 +11,7 @@ import {
 interface YouTubePlayerProps {
   videoId: string;
   title: string;
+  initialStartSeconds?: number;
   startSeconds?: number;
   playTrigger?: number;
   onPlayStart?: () => void;
@@ -22,6 +23,7 @@ const subscribeNoop = () => () => {};
 export function YouTubePlayer({
   videoId,
   title,
+  initialStartSeconds = 0,
   startSeconds = 0,
   playTrigger = 0,
   onPlayStart,
@@ -89,6 +91,7 @@ export function YouTubePlayer({
     return () => window.removeEventListener("message", handleMessage);
   }, [postPlayerCommand]);
 
+  const safeInitialStart = Math.max(0, Math.floor(initialStartSeconds));
   const safeStart = Math.max(0, Math.floor(startSeconds));
 
   const buildEmbedUrl = useCallback(
@@ -151,7 +154,7 @@ export function YouTubePlayer({
       <iframe
         key={videoId}
         ref={iframeRef}
-        src={buildEmbedUrl()}
+        src={buildEmbedUrl(safeInitialStart > 0 ? safeInitialStart : undefined)}
         title={title}
         onLoad={handleIframeLoad}
         referrerPolicy="strict-origin-when-cross-origin"

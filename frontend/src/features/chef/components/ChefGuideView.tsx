@@ -207,6 +207,12 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
     ? `${shareOrigin}${sharePath}`
     : sharePath;
   const whatsappUrl = buildWhatsAppShareUrl(recipe.title_si, resolvedShareUrl);
+  const firstOriginalStep = recipe.steps.reduce(
+    (lowest, step) =>
+      lowest === null || step.step_number < lowest.step_number ? step : lowest,
+    null as (typeof recipe.steps)[number] | null
+  );
+  const initialVideoStartSeconds = firstOriginalStep?.timestamp_seconds ?? 0;
   const hasAppliedChanges = appliedChanges.length > 0;
   const isPlayingIngredients =
     selectedTrack === "ingredients" && isMainPlaying;
@@ -311,6 +317,7 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
               <YouTubePlayer
                 videoId={recipe.youtube_video_id}
                 title={recipe.title_en}
+                initialStartSeconds={initialVideoStartSeconds}
                 startSeconds={videoStartSeconds}
                 playTrigger={videoPlayTrigger}
                 onPlayStart={handleVideoPlayStart}
