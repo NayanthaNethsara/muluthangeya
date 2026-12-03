@@ -18,6 +18,7 @@ export const metadata: Metadata = {
   title: "Muluthangeya | Sinhala Kitchen Guide",
   description:
     "Turn English YouTube cooking videos into voice-first Sinhala kitchen guides with metric measurements and local ingredient equivalents.",
+  referrer: "strict-origin-when-cross-origin",
 };
 
 export default function RootLayout({

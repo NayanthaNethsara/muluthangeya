@@ -3,42 +3,47 @@
 :root {
   color-scheme: light;
 
-  --background: #ffffff;
+  --background: #f7f7f5;
   --foreground: #18181b;
-  --surface: #f6f5f2;
+  --surface: rgb(24 24 27 / 0.04);
+  --surface-subtle: rgb(24 24 27 / 0.025);
+  --surface-strong: rgb(24 24 27 / 0.07);
+  --surface-hover: rgb(24 24 27 / 0.1);
   --surface-card: #ffffff;
-  --surface-elevated: #efede8;
-  --muted: #eae8e2;
-  --muted-foreground: #78756e;
-  --border: #e8e6e0;
-  --border-strong: #d2cfc7;
+  --surface-elevated: rgb(24 24 27 / 0.055);
+  --muted: rgb(24 24 27 / 0.05);
+  --muted-foreground: #52525b;
+  --subtle-foreground: #71717a;
+  --border: rgb(24 24 27 / 0.08);
+  --border-strong: rgb(24 24 27 / 0.16);
 
   --primary: #18181b;
+  --primary-hover: #27272a;
   --primary-foreground: #ffffff;
-  --primary-subtle: #eae8e2;
 
-  --accent-warm: #f6e4cf;
-  --accent-warm-foreground: #7a4b1e;
+  --accent-warm: rgb(245 158 11 / 0.12);
+  --accent-warm-foreground: #78350f;
 
-  --success: #15803d;
+  --success: #047857;
   --success-foreground: #ffffff;
-  --success-subtle: #e2f4e7;
+  --success-subtle: rgb(5 150 105 / 0.12);
+  --success-accent: #34d399;
 
-  --warning: #a16207;
+  --warning: #b45309;
   --warning-foreground: #ffffff;
-  --warning-subtle: #fdf1d2;
-
-  --reference: #1d4ed8;
-  --reference-foreground: #ffffff;
-  --reference-subtle: #e4eefc;
+  --warning-subtle: rgb(245 158 11 / 0.14);
 
   --recording: #0f766e;
   --recording-foreground: #ffffff;
-  --recording-subtle: #daf4ef;
+  --recording-subtle: rgb(15 118 110 / 0.12);
 
-  --destructive: #b91c1c;
+  --destructive: #be123c;
   --destructive-foreground: #ffffff;
-  --destructive-subtle: #fde4e4;
+  --destructive-subtle: rgb(225 29 72 / 0.1);
+
+  --overlay: rgb(24 24 27 / 0.4);
+  --media-scrim: rgb(24 24 27 / 0.6);
+  --media-foreground: #ffffff;
 }
 
 @media (forced-colors: active) {
@@ -46,27 +51,37 @@
     --background: Canvas;
     --foreground: CanvasText;
     --surface: Canvas;
+    --surface-subtle: Canvas;
+    --surface-strong: Canvas;
+    --surface-hover: Highlight;
     --surface-card: Canvas;
     --surface-elevated: Canvas;
     --muted: Canvas;
     --muted-foreground: GrayText;
+    --subtle-foreground: GrayText;
     --border: ButtonBorder;
     --border-strong: ButtonBorder;
     --primary: Highlight;
+    --primary-hover: Highlight;
     --primary-foreground: HighlightText;
-    --primary-subtle: Canvas;
     --accent-warm: Canvas;
     --accent-warm-foreground: CanvasText;
     --success: Highlight;
     --success-foreground: HighlightText;
+    --success-subtle: Canvas;
+    --success-accent: Highlight;
     --warning: Highlight;
     --warning-foreground: HighlightText;
-    --reference: LinkText;
-    --reference-foreground: Canvas;
+    --warning-subtle: Canvas;
     --recording: Highlight;
     --recording-foreground: HighlightText;
+    --recording-subtle: Canvas;
     --destructive: Highlight;
     --destructive-foreground: HighlightText;
+    --destructive-subtle: Canvas;
+    --overlay: Canvas;
+    --media-scrim: Canvas;
+    --media-foreground: CanvasText;
   }
 }
 
@@ -74,16 +89,20 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-surface: var(--surface);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-surface-strong: var(--surface-strong);
+  --color-surface-hover: var(--surface-hover);
   --color-surface-card: var(--surface-card);
   --color-surface-elevated: var(--surface-elevated);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-subtle-foreground: var(--subtle-foreground);
   --color-border: var(--border);
   --color-border-strong: var(--border-strong);
 
   --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
   --color-primary-foreground: var(--primary-foreground);
-  --color-primary-subtle: var(--primary-subtle);
 
   --color-accent-warm: var(--accent-warm);
   --color-accent-warm-foreground: var(--accent-warm-foreground);
@@ -91,14 +110,11 @@
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   --color-success-subtle: var(--success-subtle);
+  --color-success-accent: var(--success-accent);
 
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
   --color-warning-subtle: var(--warning-subtle);
-
-  --color-reference: var(--reference);
-  --color-reference-foreground: var(--reference-foreground);
-  --color-reference-subtle: var(--reference-subtle);
 
   --color-recording: var(--recording);
   --color-recording-foreground: var(--recording-foreground);
@@ -108,8 +124,18 @@
   --color-destructive-foreground: var(--destructive-foreground);
   --color-destructive-subtle: var(--destructive-subtle);
 
+  --color-overlay: var(--overlay);
+  --color-media-scrim: var(--media-scrim);
+  --color-media-foreground: var(--media-foreground);
+
   --font-sans: var(--font-jakarta), var(--font-sinhala), system-ui, sans-serif;
   --font-sinhala: var(--font-sinhala), var(--font-jakarta), system-ui, sans-serif;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
 
 body {
@@ -117,6 +143,10 @@ body {
   color: var(--foreground);
   font-family: var(--font-sans);
   line-height: 1.6;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
 }
 
 input,
@@ -127,7 +157,7 @@ select {
 }
 
 :where(a:any-link, button, input, textarea, select):focus-visible {
-  outline: 2px solid var(--reference);
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
@@ -139,9 +169,112 @@ select {
   }
 }
 
+.font-sinhala {
+  font-family: var(--font-sinhala);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 .thin-scroll {
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
+}
+
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-fade-slide-up {
+    animation: fadeSlideUp 0.38s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+}
+
+dialog.chat-sheet:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.chat-sheet::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: transparent;
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: 0.25s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+dialog.chat-sheet {
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.28s;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.chat-sheet {
+    transform: translateY(24px);
+  }
+}
+
+dialog.chat-sheet[open] {
+  display: flex;
+}
+
+dialog.chat-sheet[open]:where(:not([data-closing])) {
+  opacity: 1;
+}
+
+@starting-style {
+  dialog.chat-sheet[open]:where(:not([data-closing])) {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.chat-sheet[open]:where(:not([data-closing])) {
+    transform: translateY(0);
+  }
+
+  @starting-style {
+    dialog.chat-sheet[open]:where(:not([data-closing])) {
+      transform: translateY(24px);
+    }
+  }
+}
+
+dialog.chat-sheet[open]:where(:not([data-closing]))::backdrop {
+  background-color: var(--overlay);
+  backdrop-filter: blur(2px);
+}
+
+@starting-style {
+  dialog.chat-sheet[open]:where(:not([data-closing]))::backdrop {
+    background-color: transparent;
+    backdrop-filter: blur(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.chat-sheet,
+  dialog.chat-sheet::backdrop {
+    transition-duration: 0.1s;
+  }
 }
 
 .audio-scrubber {
@@ -154,7 +287,7 @@ select {
 }
 
 .audio-scrubber::-webkit-slider-runnable-track {
-  height: 3px;
+  height: 6px;
   border-radius: 9999px;
   background: linear-gradient(
     to right,
@@ -166,32 +299,32 @@ select {
 .audio-scrubber::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 10px;
-  height: 10px;
-  margin-top: -3.5px;
+  width: 12px;
+  height: 12px;
+  margin-top: -3px;
   border-radius: 9999px;
   background-color: var(--primary);
-  border: 1px solid var(--primary);
+  border: 2px solid var(--surface-card);
 }
 
 .audio-scrubber::-moz-range-track {
-  height: 3px;
+  height: 6px;
   border-radius: 9999px;
   background-color: var(--border-strong);
 }
 
 .audio-scrubber::-moz-range-progress {
-  height: 3px;
+  height: 6px;
   border-radius: 9999px;
   background-color: var(--primary);
 }
 
 .audio-scrubber::-moz-range-thumb {
-  width: 10px;
-  height: 10px;
+  width: 12px;
+  height: 12px;
   border-radius: 9999px;
   background-color: var(--primary);
-  border: 1px solid var(--primary);
+  border: 2px solid var(--surface-card);
 }
 
 .visually-hidden:where(:not(:focus-within, :active)) {
