@@ -10,6 +10,7 @@ from app.core.config import Settings, load_settings
 from app.db import SQLiteDatabase
 from app.middleware import (
     RequestContextMiddleware,
+    SecurityAndRateLimitMiddleware,
     register_cors_middleware,
     register_exception_handlers,
 )
@@ -82,7 +83,13 @@ def create_app(
             )
             yield
 
-    application = FastAPI(title="Muluthangeya API", lifespan=lifespan)
+    application = FastAPI(
+        title="Muluthangeya API",
+        lifespan=lifespan,
+        docs_url="/docs" if resolved_settings.enable_api_docs else None,
+        redoc_url="/redoc" if resolved_settings.enable_api_docs else None,
+        openapi_url="/openapi.json" if resolved_settings.enable_api_docs else None,
+    )
     application.state.settings = resolved_settings
     application.state.auth_service = auth_service
     application.state.recipe_service = recipe_service
@@ -90,6 +97,11 @@ def create_app(
     application.state.assistant_service = assistant_service
 
     # CORSMiddleware is added last so it wraps outermost and adds CORS headers to errors too.
+    application.add_middleware(
+        SecurityAndRateLimitMiddleware,
+        settings=resolved_settings,
+        auth_service=auth_service,
+    )
     application.add_middleware(RequestContextMiddleware)
     register_cors_middleware(application, resolved_settings)
     register_exception_handlers(application)

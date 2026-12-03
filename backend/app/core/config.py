@@ -29,6 +29,32 @@ class Settings:
     auth_secret: str
     auth_token_ttl_seconds: int
     max_ask_audio_bytes: int = 10 * 1024 * 1024
+    rate_limit_enabled: bool = True
+    rate_limit_login_per_15m: int = 5
+    rate_limit_jobs_per_hour: int = 10
+    rate_limit_jobs_daily_global: int = 25
+    rate_limit_ask_per_hour: int = 30
+    rate_limit_ask_daily_global: int = 150
+    rate_limit_read_per_min: int = 60
+    require_auth_for_public_routes: bool = False
+    enable_api_docs: bool = False
+
+
+def _parse_bool_env(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    normalized = raw.strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    return default
+
+
+def _parse_positive_int_env(name: str, default: int) -> int:
+    raw = os.getenv(name, "").strip()
+    return int(raw) if raw.isdigit() and int(raw) > 0 else default
 
 
 def load_settings(
@@ -81,6 +107,21 @@ def load_settings(
         auth_password=os.getenv("AUTH_PASSWORD", "muluthangeya123"),
         auth_secret=os.getenv("AUTH_SECRET", "muluthangeya-demo-secret"),
         auth_token_ttl_seconds=auth_token_ttl_seconds,
+        rate_limit_enabled=_parse_bool_env("RATE_LIMIT_ENABLED", True),
+        rate_limit_login_per_15m=_parse_positive_int_env("RATE_LIMIT_LOGIN_PER_15M", 5),
+        rate_limit_jobs_per_hour=_parse_positive_int_env("RATE_LIMIT_JOBS_PER_HOUR", 10),
+        rate_limit_jobs_daily_global=_parse_positive_int_env(
+            "RATE_LIMIT_JOBS_DAILY_GLOBAL", 25
+        ),
+        rate_limit_ask_per_hour=_parse_positive_int_env("RATE_LIMIT_ASK_PER_HOUR", 30),
+        rate_limit_ask_daily_global=_parse_positive_int_env(
+            "RATE_LIMIT_ASK_DAILY_GLOBAL", 150
+        ),
+        rate_limit_read_per_min=_parse_positive_int_env("RATE_LIMIT_READ_PER_MIN", 60),
+        require_auth_for_public_routes=_parse_bool_env(
+            "REQUIRE_AUTH_FOR_PUBLIC_ROUTES", False
+        ),
+        enable_api_docs=_parse_bool_env("ENABLE_API_DOCS", False),
     )
 
 

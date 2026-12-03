@@ -1578,3 +1578,123 @@ async def test_guardrail_blocks_out_of_scope_and_unsafe_and_two_round_kb_tool(tm
                     (recipe.id,),
                 ).fetchone()[0]
                 assert ver_count == 0
+
+
+@pytest.mark.asyncio
+async def test_security_headers_rate_limiting_and_login_lockdown(tmp_path, monkeypatch):
+    db_path = str(tmp_path / "sec.db")
+    checkpoint_db_path = str(tmp_path / "sec_checkpoints.db")
+    audio_dir = tmp_path / "audio"
+    monkeypatch.setenv("LOCAL_AUDIO_DIR", str(audio_dir))
+    monkeypatch.setenv("S3_BUCKET_NAME", "")
+    monkeypatch.setenv("PUBLIC_API_BASE_URL", "http://testserver")
+    monkeypatch.setenv("TTS_PROVIDER", "gemini")
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "true")
+    monkeypatch.setenv("RATE_LIMIT_LOGIN_PER_15M", "2")
+    monkeypatch.setenv("RATE_LIMIT_ASK_DAILY_GLOBAL", "1")
+    monkeypatch.setenv("REQUIRE_AUTH_FOR_PUBLIC_ROUTES", "true")
+    monkeypatch.setenv("ENABLE_API_DOCS", "false")
+
+    settings = load_settings(database_path=db_path, checkpoint_db_path=checkpoint_db_path)
+    database = SQLiteDatabase(db_path)
+    database.initialize()
+    recipe_repository = RecipeRepository(database)
+    recipe = RecipeResponse(
+        id="rec-sec-1",
+        share_token="tok-sec-123456",
+        youtube_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        youtube_video_id="dQw4w9WgXcQ",
+        title_en="Garlic Bread",
+        title_si="සුදුළූණු පාන්",
+        base_servings=4,
+        cooking_method="baking",
+        ingredients=[],
+        ingredients_spoken_script_si="පාන් සහ බටර් ගන්න.",
+        ingredients_audio_url="http://testserver/audio/recipes/rec-sec-1/ingredients.mp3",
+        steps=[
+            LocalizedStep(
+                step_number=1,
+                written_si="බටර් ගා පුළුස්සා ගන්න.",
+                spoken_script_si="බටර් ගාලා පුළුස්සගන්න.",
+                timestamp_seconds=20,
+                audio_url="http://testserver/audio/recipes/rec-sec-1/step-1.mp3",
+            )
+        ],
+        created_at="2026-12-03T00:00:00Z",
+    )
+    recipe_repository.save(recipe)
+
+    async def fake_generate_content(**kwargs):
+        if "tts" in kwargs["model"]:
+            return _make_tts_response()
+        return SimpleNamespace(text="මද ගින්නේ විනාඩි පහක් පුළුස්සගන්න.", function_calls=None)
+
+    app = create_app(settings=settings, genai_client=_MockGenAIClient(fake_generate_content))
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as http_client:
+            health_resp = await http_client.get("/health")
+            assert health_resp.status_code == 200
+            assert health_resp.headers["x-content-type-options"] == "nosniff"
+            assert health_resp.headers["x-frame-options"] == "SAMEORIGIN"
+            assert health_resp.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+            assert "microphone=(self)" in health_resp.headers["permissions-policy"]
+
+            docs_resp = await http_client.get("/docs")
+            assert docs_resp.status_code == 404
+
+            unauth_recipe = await http_client.get(
+                f"/recipes/{recipe.id}",
+                headers={"X-Share-Token": recipe.share_token},
+            )
+            assert unauth_recipe.status_code == 401
+
+            unauth_ask = await http_client.post(
+                "/ask",
+                headers={"X-Share-Token": recipe.share_token},
+                data={"recipe_id": recipe.id, "current_step": "1", "question_text": "කොච්චර වෙලාද?"},
+            )
+            assert unauth_ask.status_code == 401
+
+            login_resp = await http_client.post(
+                "/auth/login",
+                json={"username": "admin", "password": "muluthangeya123"},
+            )
+            assert login_resp.status_code == 200
+            auth_headers = {"Authorization": f"Bearer {login_resp.json()['access_token']}"}
+
+            authed_recipe = await http_client.get(
+                f"/recipes/{recipe.id}",
+                headers={**auth_headers, "X-Share-Token": recipe.share_token},
+            )
+            assert authed_recipe.status_code == 200
+
+            first_ask = await http_client.post(
+                "/ask",
+                headers={**auth_headers, "X-Share-Token": recipe.share_token},
+                data={"recipe_id": recipe.id, "current_step": "1", "question_text": "කොච්චර වෙලාද?"},
+            )
+            assert first_ask.status_code == 200
+
+            second_ask = await http_client.post(
+                "/ask",
+                headers={**auth_headers, "X-Share-Token": recipe.share_token},
+                data={"recipe_id": recipe.id, "current_step": "1", "question_text": "ආයෙත් අහන්නද?"},
+            )
+            assert second_ask.status_code == 429
+            assert "retry-after" in second_ask.headers
+
+            bad_login_2 = await http_client.post(
+                "/auth/login",
+                json={"username": "admin", "password": "wrong"},
+            )
+            assert bad_login_2.status_code == 401
+
+            rate_limited_login = await http_client.post(
+                "/auth/login",
+                json={"username": "admin", "password": "wrong"},
+            )
+            assert rate_limited_login.status_code == 429
+            assert "retry-after" in rate_limited_login.headers

@@ -156,12 +156,6 @@ export function LoginForm({ onLoginSuccess }: LoginFormProps) {
               {isSubmitting ? "Signing in..." : "Sign in"}
             </button>
           </form>
-
-          <div className="mt-5 rounded-xl bg-surface-card px-3.5 py-2.5 text-xs text-muted-foreground">
-            Demo credentials:{" "}
-            <span className="font-semibold text-foreground">admin</span> /{" "}
-            <span className="font-semibold text-foreground">muluthangeya123</span>
-          </div>
         </section>
       </main>
 

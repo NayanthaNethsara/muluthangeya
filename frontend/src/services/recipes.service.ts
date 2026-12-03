@@ -1,3 +1,4 @@
+import { getAuthHeaders } from "@/lib/auth-storage";
 import { requestJson, requestNoContent } from "@/lib/http-client";
 import { RecipeResponse } from "@/types";
 
@@ -20,6 +21,7 @@ export async function fetchRecipe(
     {
       cache: "no-store",
       headers: {
+        ...getAuthHeaders(),
         "X-Share-Token": shareToken,
       },
     }
@@ -35,6 +37,7 @@ export async function resetRecipeToDefault(
     {
       method: "POST",
       headers: {
+        ...getAuthHeaders(),
         "X-Share-Token": shareToken,
       },
     }

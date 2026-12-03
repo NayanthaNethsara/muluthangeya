@@ -27,8 +27,18 @@ class RequestContextMiddleware:
             if message["type"] == "http.response.start":
                 status_code = int(message["status"])
                 headers = list(message.get("headers", []))
-                if not any(name.lower() == b"x-request-id" for name, _ in headers):
-                    headers.append((b"x-request-id", request_id.encode("ascii")))
+                existing_names = {name.lower() for name, _ in headers}
+                default_headers = (
+                    (b"x-request-id", request_id.encode("ascii")),
+                    (b"x-content-type-options", b"nosniff"),
+                    (b"x-frame-options", b"SAMEORIGIN"),
+                    (b"referrer-policy", b"strict-origin-when-cross-origin"),
+                    (b"permissions-policy", b"camera=(), geolocation=(), microphone=(self)"),
+                )
+                for header_name, header_value in default_headers:
+                    if header_name not in existing_names:
+                        headers.append((header_name, header_value))
+                        existing_names.add(header_name)
                 message = {**message, "headers": headers}
             await send(message)
 

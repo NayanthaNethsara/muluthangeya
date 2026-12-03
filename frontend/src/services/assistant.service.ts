@@ -1,3 +1,4 @@
+import { getAuthHeaders } from "@/lib/auth-storage";
 import { requestJson } from "@/lib/http-client";
 import { AskKitchenAssistantParams, AskResponse } from "@/types";
 
@@ -27,6 +28,7 @@ export async function askKitchenAssistant(
   return requestJson<AskResponse>("/ask", {
     method: "POST",
     headers: {
+      ...getAuthHeaders(),
       "X-Share-Token": params.shareToken,
     },
     body: formData,
