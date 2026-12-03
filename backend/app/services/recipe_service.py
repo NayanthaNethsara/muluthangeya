@@ -1,7 +1,12 @@
 import hmac
 
 from app.core.exceptions import ForbiddenError, NotFoundError, ValidationError
-from app.repositories import JobRepository, RecipeRepository
+from app.repositories import (
+    JobRepository,
+    RecipeRepository,
+    RecipeVersionRepository,
+    apply_version_to_recipe,
+)
 from app.schemas import JobResponse, RecipeResponse, extract_youtube_video_id
 from app.services.storage_service import StorageService
 
@@ -21,17 +26,19 @@ def verify_recipe_share_token(
 
 
 class RecipeService:
-    """Application service coordinating recipe jobs, caching, and lifecycle."""
+    """Application service coordinating recipe jobs, caching, versions, and lifecycle."""
 
     def __init__(
         self,
         job_repository: JobRepository,
         recipe_repository: RecipeRepository,
         storage_service: StorageService,
+        recipe_version_repository: RecipeVersionRepository | None = None,
     ) -> None:
         self._job_repository = job_repository
         self._recipe_repository = recipe_repository
         self._storage_service = storage_service
+        self._recipe_version_repository = recipe_version_repository
 
     def submit_youtube_url(
         self,
@@ -77,7 +84,28 @@ class RecipeService:
         if not (share_token or "").strip():
             raise ForbiddenError("Valid share token is required.")
         recipe = self._recipe_repository.get_by_id(recipe_id)
-        return verify_recipe_share_token(recipe, share_token)
+        verified = verify_recipe_share_token(recipe, share_token)
+        if self._recipe_version_repository is None:
+            return verified
+        active_version = self._recipe_version_repository.get_active_version(verified.id)
+        if active_version is None:
+            active_version = self._recipe_version_repository.ensure_initial_version(verified)
+        return apply_version_to_recipe(verified, active_version)
+
+    def reset_recipe_to_default(
+        self,
+        recipe_id: str,
+        share_token: str | None,
+    ) -> RecipeResponse:
+        if not (share_token or "").strip():
+            raise ForbiddenError("Valid share token is required.")
+        recipe = self._recipe_repository.get_by_id(recipe_id)
+        verified = verify_recipe_share_token(recipe, share_token)
+        if self._recipe_version_repository is None:
+            return verified
+        self._recipe_version_repository.ensure_initial_version(verified)
+        default_version = self._recipe_version_repository.reset_to_default(verified.id)
+        return apply_version_to_recipe(verified, default_version)
 
     def list_recent_recipes(self, limit: int = 12) -> list[RecipeResponse]:
         return self._recipe_repository.list_recent(limit=limit)

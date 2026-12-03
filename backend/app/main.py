@@ -13,7 +13,11 @@ from app.middleware import (
     register_cors_middleware,
     register_exception_handlers,
 )
-from app.repositories import JobRepository, RecipeRepository
+from app.repositories import (
+    JobRepository,
+    RecipeRepository,
+    RecipeVersionRepository,
+)
 from app.services import (
     AssistantService,
     AuthService,
@@ -33,6 +37,7 @@ def create_app(
     database = SQLiteDatabase(resolved_settings.database_path)
     job_repository = JobRepository(database)
     recipe_repository = RecipeRepository(database)
+    recipe_version_repository = RecipeVersionRepository(database)
 
     auth_service = AuthService(resolved_settings)
     storage_service = StorageService(resolved_settings)
@@ -46,12 +51,14 @@ def create_app(
         job_repository=job_repository,
         recipe_repository=recipe_repository,
         speech_service=speech_service,
+        recipe_version_repository=recipe_version_repository,
         genai_client=genai_client,
     )
     recipe_service = RecipeService(
         job_repository=job_repository,
         recipe_repository=recipe_repository,
         storage_service=storage_service,
+        recipe_version_repository=recipe_version_repository,
     )
     assistant_service = AssistantService(
         recipe_repository=recipe_repository,

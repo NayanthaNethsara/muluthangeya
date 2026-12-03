@@ -16,7 +16,11 @@ from app.kb import (
     build_sinhala_repair_prompt,
     load_culinary_rules,
 )
-from app.repositories import JobRepository, RecipeRepository
+from app.repositories import (
+    JobRepository,
+    RecipeRepository,
+    RecipeVersionRepository,
+)
 from app.schemas import (
     IngredientCategory,
     JobStatus,
@@ -171,12 +175,14 @@ class RecipePipeline:
         job_repository: JobRepository,
         recipe_repository: RecipeRepository,
         speech_service: SpeechService,
+        recipe_version_repository: RecipeVersionRepository | None = None,
         genai_client: Any | None = None,
     ) -> None:
         self._settings = settings
         self._job_repository = job_repository
         self._recipe_repository = recipe_repository
         self._speech_service = speech_service
+        self._recipe_version_repository = recipe_version_repository
         self._genai_client = genai_client
 
     def _get_client(self) -> Any:
@@ -352,6 +358,8 @@ class RecipePipeline:
                 created_at=datetime.now(timezone.utc).isoformat(),
             )
             self._recipe_repository.save(recipe)
+            if self._recipe_version_repository is not None:
+                self._recipe_version_repository.ensure_initial_version(recipe)
             self._job_repository.update_status(
                 job_id,
                 JobStatus.COMPLETED,

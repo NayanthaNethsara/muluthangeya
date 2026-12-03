@@ -29,6 +29,19 @@ async def read_recipe(
     return recipe_service.get_recipe(recipe_id, share_token=x_share_token or token)
 
 
+@router.post("/{recipe_id}/reset", response_model=RecipeResponse)
+async def reset_recipe_to_default(
+    recipe_id: str,
+    token: str | None = Query(default=None),
+    x_share_token: str | None = Header(default=None, alias="X-Share-Token"),
+    recipe_service: RecipeService = Depends(get_recipe_service),
+) -> RecipeResponse:
+    return recipe_service.reset_recipe_to_default(
+        recipe_id,
+        share_token=x_share_token or token,
+    )
+
+
 @router.delete(
     "/{recipe_id}",
     status_code=204,

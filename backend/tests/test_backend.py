@@ -19,7 +19,11 @@ from app.agent import (
 from app.core.config import load_settings
 from app.db import SQLiteDatabase
 from app.main import create_app
-from app.repositories import JobRepository, RecipeRepository
+from app.repositories import (
+    JobRepository,
+    RecipeRepository,
+    RecipeVersionRepository,
+)
 from app.schemas import (
     JobStatus,
     LocalizedIngredient,
@@ -759,6 +763,114 @@ def test_sqlite_migration_backfills_share_token(tmp_path):
     recipe = RecipeRepository(database).get_by_id("legacy-1")
     assert recipe is not None
     assert len(recipe.share_token) >= 24
+
+
+@pytest.mark.asyncio
+async def test_recipe_version_repository_and_reset_endpoint(tmp_path, monkeypatch):
+    db_path = str(tmp_path / "versions.db")
+    checkpoint_db_path = str(tmp_path / "versions_checkpoints.db")
+    audio_dir = tmp_path / "audio"
+    monkeypatch.setenv("LOCAL_AUDIO_DIR", str(audio_dir))
+    monkeypatch.setenv("S3_BUCKET_NAME", "")
+    monkeypatch.setenv("PUBLIC_API_BASE_URL", "http://testserver")
+
+    settings = load_settings(database_path=db_path, checkpoint_db_path=checkpoint_db_path)
+    database = SQLiteDatabase(db_path)
+    database.initialize()
+    recipe_repository = RecipeRepository(database)
+    version_repository = RecipeVersionRepository(database)
+
+    base_recipe = RecipeResponse(
+        id="rec-ver-1",
+        share_token="tok-ver-123456",
+        youtube_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        youtube_video_id="dQw4w9WgXcQ",
+        title_en="Tomato Soup",
+        title_si="තක්කාලි සුප්",
+        base_servings=2,
+        current_servings=2,
+        cooking_method="simmering",
+        ingredients=[
+            LocalizedIngredient(
+                id="ing-1",
+                name_si="තක්කාලි",
+                original_name_en="Tomatoes",
+                quantity=500.0,
+                unit="g",
+                display_quantity_si="ග්‍රෑම් 500",
+                category="produce",
+                is_estimated=False,
+            )
+        ],
+        ingredients_spoken_script_si="තක්කාලි ග්‍රෑම් පන්සීයක් ගන්න.",
+        ingredients_audio_url="http://testserver/audio/recipes/rec-ver-1/ingredients.mp3",
+        steps=[
+            LocalizedStep(
+                step_number=1,
+                written_si="තක්කාලි උයාගන්න.",
+                spoken_script_si="තක්කාලි උයාගන්න.",
+                timestamp_seconds=15,
+                audio_url="http://testserver/audio/recipes/rec-ver-1/step-1.mp3",
+            )
+        ],
+        created_at="2026-12-03T00:00:00Z",
+    )
+    recipe_repository.save(base_recipe)
+    v1 = version_repository.ensure_initial_version(base_recipe)
+    assert v1.version_number == 1
+
+    scaled_ingredients = [
+        base_recipe.ingredients[0].model_copy(
+            update={"quantity": 1000.0, "display_quantity_si": "ග්‍රෑම් 1000"}
+        )
+    ]
+    v2 = version_repository.create_new_active_version(
+        recipe_id=base_recipe.id,
+        change_label_si="4 දෙනෙකුට",
+        servings=4,
+        homeowner_note="Mild spice",
+        ingredients=scaled_ingredients,
+        ingredients_spoken_script_si="තක්කාලි කිලෝ එකක් ගන්න.",
+        ingredients_audio_url="http://testserver/audio/recipes/rec-ver-1/v2-ingredients.mp3",
+        steps=base_recipe.steps,
+        applied_changes=["4 දෙනෙකුට"],
+    )
+    assert v2.version_number == 2
+
+    app = create_app(settings=settings, genai_client=_MockGenAIClient(lambda **_: None))
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as http_client:
+            fetched = await http_client.get(
+                f"/recipes/{base_recipe.id}",
+                headers={"X-Share-Token": base_recipe.share_token},
+            )
+            assert fetched.status_code == 200
+            fetched_json = fetched.json()
+            assert fetched_json["is_modified"] is True
+            assert fetched_json["current_servings"] == 4
+            assert fetched_json["ingredients"][0]["display_quantity_si"] == "ග්‍රෑම් 1000"
+
+            assert (
+                await http_client.post(f"/recipes/{base_recipe.id}/reset")
+            ).status_code == 403
+
+            reset_resp = await http_client.post(
+                f"/recipes/{base_recipe.id}/reset",
+                headers={"X-Share-Token": base_recipe.share_token},
+            )
+            assert reset_resp.status_code == 200
+            reset_json = reset_resp.json()
+            assert reset_json["is_modified"] is False
+            assert reset_json["current_servings"] == 2
+            assert reset_json["applied_changes"] == []
+            assert reset_json["ingredients"][0]["display_quantity_si"] == "ග්‍රෑම් 500"
+            assert (
+                reset_json["ingredients_audio_url"]
+                == "http://testserver/audio/recipes/rec-ver-1/ingredients.mp3"
+            )
 
 
 def test_sanitize_sinhala_text_replaces_bengali_la():

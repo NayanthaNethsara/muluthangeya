@@ -99,6 +99,30 @@ class SQLiteDatabase:
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_recipes_youtube_video_id ON recipes (youtube_video_id)"
             )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS recipe_versions (
+                    id TEXT PRIMARY KEY,
+                    recipe_id TEXT NOT NULL,
+                    version_number INTEGER NOT NULL,
+                    change_label_si TEXT NOT NULL,
+                    servings INTEGER NOT NULL,
+                    homeowner_note TEXT,
+                    ingredients_json TEXT NOT NULL,
+                    ingredients_spoken_script_si TEXT NOT NULL,
+                    ingredients_audio_url TEXT NOT NULL,
+                    steps_json TEXT NOT NULL,
+                    applied_changes_json TEXT NOT NULL DEFAULT '[]',
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL,
+                    UNIQUE (recipe_id, version_number),
+                    FOREIGN KEY (recipe_id) REFERENCES recipes (id) ON DELETE CASCADE
+                )
+                """
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_recipe_versions_recipe_id ON recipe_versions (recipe_id)"
+            )
 
     def execute(self, query: str, params: tuple[Any, ...] = ()) -> int:
         with self._connect() as connection:
