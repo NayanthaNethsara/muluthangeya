@@ -38,7 +38,7 @@ export function useChefGuide(recipeId: string, shareToken: string) {
   const [checkedIngredientIds, setCheckedIngredientIds] = useState<string[]>(
     []
   );
-  const [isVideoExpanded, setIsVideoExpanded] = useState(false);
+  const [isVideoExpanded, setIsVideoExpanded] = useState(true);
 
   const [selectedTrack, setSelectedTrack] = useState<"ingredients" | number>(
     "ingredients"
@@ -90,7 +90,7 @@ export function useChefGuide(recipeId: string, shareToken: string) {
         );
         setCookStage("prep");
         setSelectedTrack("ingredients");
-        setIsVideoExpanded(false);
+        setIsVideoExpanded(true);
 
         if (loaded.channel_name) {
           setChannelName(loaded.channel_name);
@@ -266,7 +266,6 @@ export function useChefGuide(recipeId: string, shareToken: string) {
     setViewMode("guided");
     setCookStage("prep");
     setSelectedTrack("ingredients");
-    setIsVideoExpanded(false);
     setActivePlayerId("pause-request");
   }, []);
 
@@ -274,7 +273,6 @@ export function useChefGuide(recipeId: string, shareToken: string) {
     (stepIndex: number) => {
       if (displayedSteps.length === 0) {
         setCookStage("done");
-        setIsVideoExpanded(false);
         setActivePlayerId("pause-request");
         return;
       }
@@ -286,7 +284,6 @@ export function useChefGuide(recipeId: string, shareToken: string) {
       setViewMode("guided");
       setCookStage(clampedIndex);
       setSelectedTrack(targetStep.step_number);
-      setIsVideoExpanded(false);
       setActivePlayerId("pause-request");
     },
     [displayedSteps]
@@ -306,7 +303,6 @@ export function useChefGuide(recipeId: string, shareToken: string) {
         handleGoToStepIndex(cookStage + 1);
       } else {
         setCookStage("done");
-        setIsVideoExpanded(false);
         setActivePlayerId("pause-request");
       }
     }
@@ -343,6 +339,10 @@ export function useChefGuide(recipeId: string, shareToken: string) {
 
   const handleCloseVideo = useCallback(() => {
     setIsVideoExpanded(false);
+  }, []);
+
+  const toggleVideoExpanded = useCallback(() => {
+    setIsVideoExpanded((prev) => !prev);
   }, []);
 
   const handleSeekVideoOnly = useCallback(
@@ -603,6 +603,7 @@ export function useChefGuide(recipeId: string, shareToken: string) {
     handlePrevStage,
     handleOpenStepVideo,
     handleCloseVideo,
+    toggleVideoExpanded,
     handleActivatePlayer,
     handleScaleServings,
     handleUpdateRecipe,

@@ -19,8 +19,9 @@ import {
   RotateCcw,
   Share2,
   Sparkles,
+  Type,
+  Video,
   Volume2,
-  X,
 } from "lucide-react";
 import { MuluthangeyaLogo } from "@/components/brand/MuluthangeyaLogo";
 import { SinhalaAudioPlayer } from "@/components/media/SinhalaAudioPlayer";
@@ -39,6 +40,29 @@ interface ChefGuideViewProps {
 }
 
 const subscribeNoop = () => () => {};
+
+const QUICK_ADJUST_BUTTONS = [
+  {
+    id: "mild",
+    label: "මිරිස් අඩු · Mild",
+    prompt: "මිරිස් සහ සැර අඩු කරන්න (Make it mild)",
+  },
+  {
+    id: "double",
+    label: "ප්‍රමාණය ×2",
+    prompt: "අමුද්‍රව්‍ය ප්‍රමාණය දෙගුණ කරන්න (Double recipe portions)",
+  },
+  {
+    id: "short",
+    label: "සරල · Short",
+    prompt: "පියවර සරල කරන්න (Simplify steps)",
+  },
+  {
+    id: "swaps",
+    label: "ආදේශක? · Swaps",
+    prompt: "මෙහි අමුද්‍රව්‍ය වෙනුවට ගත හැකි ලංකාවේ ආදේශක මොනවාද?",
+  },
+] as const;
 
 function StepProvenanceBadges({ step }: { step: LocalizedStep }) {
   if (!step.is_inferred && !step.has_estimated_params) {
@@ -104,7 +128,7 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
     handleNextStage,
     handlePrevStage,
     handleOpenStepVideo,
-    handleCloseVideo,
+    toggleVideoExpanded,
     handleActivatePlayer,
     handleScaleServings,
     handleUpdateRecipe,
@@ -183,6 +207,11 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [isMenuOpen]);
+
+  function handleQuickAdjust(prompt: string) {
+    setIsAiChatOpen(true);
+    void chat.submitQuestion({ text: prompt });
+  }
 
   async function handleCopyShareLink() {
     const sharePath = buildRecipePagePath(
@@ -280,6 +309,9 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
   const isPlayingIngredients =
     selectedTrack === "ingredients" && isMainPlaying;
 
+  const firstVideoStep = displayedSteps.find((step) => !step.is_inferred);
+  const initialVideoStartSeconds = firstVideoStep?.timestamp_seconds ?? 0;
+
   const progressMax = Math.max(1, totalSteps + 1);
   const progressValue =
     cookStage === "prep"
@@ -292,23 +324,26 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
     cookStage === "prep"
       ? "සූදානම · Prep Ingredients"
       : typeof cookStage === "number"
-        ? `පියවර ${cookStage + 1} / ${totalSteps}`
-        : "සූදානම් · Done";
+        ? `පියවර ${cookStage + 1} / ${totalSteps} · Step ${cookStage + 1}`
+        : "සූදානම් · Dish Ready";
 
   const isOnFinalStep =
     typeof cookStage === "number" && cookStage >= totalSteps - 1;
 
   const stepTextSizeClass = largeSinhalaText
-    ? "text-[21px] sm:text-[23px] font-medium leading-[1.75]"
-    : "text-[17.5px] sm:text-[19px] leading-[1.72]";
+    ? "text-[20px] sm:text-[22px] font-medium leading-[1.75]"
+    : "text-[17px] sm:text-[18.5px] leading-[1.72]";
+
+  const activeChangeCount =
+    appliedChanges.length > 0 ? appliedChanges.length : isModified ? 1 : 0;
 
   return (
     <div
       lang="si"
-      className="studio-backdrop min-h-dvh bg-background pb-28 text-foreground"
+      className="studio-backdrop min-h-dvh bg-background pb-24 text-foreground lg:pb-12"
     >
       <header className="sticky top-0 z-30 border-b border-border/80 bg-background/95 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-2 px-3 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             <Link
               href="/"
@@ -317,43 +352,47 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
             >
               <MuluthangeyaLogo className="h-9 w-auto sm:h-10" />
             </Link>
-            <span className="font-sinhala truncate text-xs font-semibold text-muted-foreground sm:text-sm">
+            <span className="font-sinhala hidden truncate text-xs font-semibold text-muted-foreground sm:block sm:text-sm">
               {recipe.title_si}
             </span>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              aria-pressed={showEnglishRef}
-              onClick={() => setShowEnglishRef((value) => !value)}
-              title="Toggle English step subtitle"
-              className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl border px-2.5 text-xs font-medium transition-colors ${
-                showEnglishRef
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border bg-surface-card text-foreground hover:bg-surface-hover"
-              }`}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <div
+              role="tablist"
+              aria-label="Reading layout mode"
+              className="inline-flex items-center rounded-xl border border-border bg-surface-elevated p-0.5"
             >
-              <Languages className="h-3.5 w-3.5" />
-              <span>EN</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                setViewMode((prev) =>
-                  prev === "guided" ? "overview" : "guided"
-                )
-              }
-              className="font-sinhala inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-surface-card px-2.5 text-xs font-medium text-foreground shadow-[0_1px_2px_rgba(24,24,27,0.03)] transition-colors hover:bg-surface-hover"
-            >
-              <List className="h-3.5 w-3.5" />
-              <span>
-                {viewMode === "guided"
-                  ? "සියලු පියවර · All"
-                  : "පියවරෙන් · Cook"}
-              </span>
-            </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === "guided"}
+                onClick={() => setViewMode("guided")}
+                className={`font-sinhala inline-flex h-7 cursor-pointer items-center rounded-lg px-2.5 text-[11px] font-semibold transition-colors sm:px-3 sm:text-xs ${
+                  viewMode === "guided"
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <span className="sm:hidden">පියවරෙන්</span>
+                <span className="hidden sm:inline">පියවරෙන් · Step by step</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === "overview"}
+                onClick={() => setViewMode("overview")}
+                className={`font-sinhala inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold transition-colors sm:px-3 sm:text-xs ${
+                  viewMode === "overview"
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <List className="h-3 w-3 hidden sm:inline" />
+                <span className="sm:hidden">සියල්ල</span>
+                <span className="hidden sm:inline">සියල්ල · All steps</span>
+              </button>
+            </div>
 
             <div ref={menuContainerRef} className="relative">
               <button
@@ -372,22 +411,6 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
                   role="menu"
                   className="card-elevated absolute right-0 mt-2 w-56 rounded-2xl p-1.5 shadow-lg"
                 >
-                  <button
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={largeSinhalaText}
-                    onClick={() => {
-                      setLargeSinhalaText((prev) => !prev);
-                      setIsMenuOpen(false);
-                    }}
-                    className="font-sinhala flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-medium text-foreground hover:bg-surface-hover"
-                  >
-                    <span>විශාල අකුරු · Larger text</span>
-                    <span className="font-semibold text-primary">
-                      {largeSinhalaText ? "On" : "අ+"}
-                    </span>
-                  </button>
-
                   <a
                     role="menuitem"
                     href={whatsappUrl}
@@ -451,531 +474,704 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
           </div>
         </div>
 
-        {viewMode === "guided" && (
-          <div className="mx-auto max-w-2xl px-3 pt-1 pb-2.5 sm:px-6">
-            <div className="mb-1 flex items-center justify-between gap-2 text-[11px] font-semibold">
-              <span className="font-sinhala text-foreground">{stageLabel}</span>
-              {wakeLock.isActive && (
-                <span className="font-sinhala text-[10px] font-medium text-success">
-                  තිරය දැල්වේ · Screen awake
+        <div className="border-t border-border/60 bg-surface-card/70">
+          <div className="mx-auto max-w-6xl space-y-2 px-3 py-2 sm:px-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="font-sinhala text-xs font-bold text-foreground">
+                  {viewMode === "guided"
+                    ? stageLabel
+                    : `සියලු පියවර · All ${totalSteps} Steps`}
                 </span>
-              )}
+                {wakeLock.isActive && (
+                  <span className="font-sinhala hidden items-center rounded-full bg-success-subtle px-2 py-0.5 text-[10px] font-semibold text-success sm:inline-flex">
+                    තිරය දැල්වේ · Screen awake
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-pressed={showEnglishRef}
+                  onClick={() => setShowEnglishRef((prev) => !prev)}
+                  className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition-colors ${
+                    showEnglishRef
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-surface-card text-foreground hover:bg-surface-hover"
+                  }`}
+                >
+                  <Languages className="h-3.5 w-3.5" />
+                  <span>{showEnglishRef ? "EN · On" : "EN"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={largeSinhalaText}
+                  onClick={() => setLargeSinhalaText((prev) => !prev)}
+                  className={`font-sinhala inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition-colors ${
+                    largeSinhalaText
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-surface-card text-foreground hover:bg-surface-hover"
+                  }`}
+                >
+                  <Type className="h-3.5 w-3.5" />
+                  <span>{largeSinhalaText ? "අ+ · Large" : "අ+"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={isVideoExpanded}
+                  onClick={toggleVideoExpanded}
+                  className={`font-sinhala inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition-colors ${
+                    isVideoExpanded
+                      ? "border-success/50 bg-success-subtle text-success"
+                      : "border-border bg-surface-card text-foreground hover:bg-surface-hover"
+                  }`}
+                >
+                  <Video className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">
+                    {isVideoExpanded ? "වීඩියෝව · On" : "වීඩියෝව · Video"}
+                  </span>
+                  <span className="sm:hidden">Video</span>
+                </button>
+              </div>
             </div>
-            <progress
-              className="cook-progress"
-              max={progressMax}
-              value={progressValue}
-              aria-label="Cooking progress"
-            />
+
+            {viewMode === "guided" && (
+              <progress
+                className="cook-progress"
+                max={progressMax}
+                value={progressValue}
+                aria-label="Cooking progress"
+              />
+            )}
           </div>
-        )}
+        </div>
       </header>
 
-      <main className="animate-fade-slide-up mx-auto max-w-4xl px-3 pt-4 sm:px-6 sm:pt-6">
-        {viewMode === "guided" ? (
-          <div className="mx-auto max-w-2xl space-y-4">
-            {cookStage === "prep" && (
-              <>
-                <section className="card-elevated rounded-3xl p-5 sm:p-6">
-                  <h1 className="font-sinhala text-xl font-bold leading-snug text-foreground sm:text-2xl">
-                    {recipe.title_si}
-                  </h1>
-                  <p className="mt-0.5 text-xs font-medium text-muted-foreground">
-                    {[recipe.title_en, recipe.cooking_method]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                  {recipe.summary_si && (
-                    <p className="font-sinhala mt-2.5 text-sm leading-relaxed text-muted-foreground">
-                      {recipe.summary_si}
-                    </p>
-                  )}
-
-                  {homeownerNote && (
-                    <p className="font-sinhala mt-3 rounded-xl bg-accent-warm px-3.5 py-2 text-xs leading-relaxed text-accent-warm-foreground">
-                      <span className="font-semibold">සටහන · Note: </span>
-                      {homeownerNote}
-                    </p>
-                  )}
-
-                  {(hasAppliedChanges || isModified) && (
-                    <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                      {appliedChanges.map((badge, idx) => (
-                        <span
-                          key={idx}
-                          className="font-sinhala inline-flex items-center rounded-full bg-success-subtle px-2.5 py-0.5 text-xs font-medium text-success"
-                        >
-                          {badge}
-                        </span>
-                      ))}
-                      <button
-                        type="button"
-                        disabled={isResetting}
-                        onClick={() => void handleResetChanges()}
-                        className="font-sinhala inline-flex cursor-pointer items-center gap-1 rounded-full bg-surface-elevated px-2.5 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover disabled:cursor-wait disabled:opacity-60"
-                      >
-                        <RotateCcw className="h-3 w-3" />
-                        <span>
-                          {isResetting
-                            ? "පත් කරමින්..."
-                            : "මුල් වට්ටෝරුවට · Original"}
-                        </span>
-                      </button>
-                    </div>
-                  )}
-                </section>
-
-                <section aria-label="Ingredients Audio">
-                  <SinhalaAudioPlayer
-                    src={activeAudioUrl}
-                    trackTitle={activeAudioTitle}
-                    trackSubtitle={activeAudioSubtitle}
-                    playerId="main-stage"
-                    activePlayerId={activePlayerId}
-                    onActivate={handleActivatePlayer}
-                    onPlaybackChange={setIsMainPlaying}
-                    playTrigger={playTrigger}
-                    onPrev={handlePrevTrack}
-                    onNext={handleNextTrack}
-                    onRestart={handleRestartAudio}
-                    onEnded={handleTrackEnded}
-                    hasPrev={hasPrevTrack}
-                    hasNext={hasNextTrack}
-                  />
-                </section>
-
-                <section aria-label="Ingredient Checklist" className="space-y-2.5">
-                  <div className="flex items-center justify-between px-1">
-                    <h2 className="font-sinhala text-xs font-bold uppercase tracking-wide text-muted-foreground">
-                      අමුද්‍රව්‍ය සූදානම් කරගන්න · Ingredients (
-                      {currentServings} දෙනෙකුට)
-                    </h2>
-                    <span className="text-xs font-semibold tabular-nums text-muted-foreground">
-                      {checkedIngredientIds.length}/{displayedIngredients.length}
-                    </span>
-                  </div>
-
-                  <div className="space-y-2">
-                    {displayedIngredients.map((ingredient) => {
-                      const isChecked = checkedIngredientIds.includes(
-                        ingredient.id
-                      );
-                      return (
-                        <button
-                          key={ingredient.id}
-                          type="button"
-                          role="checkbox"
-                          aria-checked={isChecked}
-                          onClick={() => toggleIngredientChecked(ingredient.id)}
-                          className={`flex min-h-[54px] w-full cursor-pointer items-start gap-3 rounded-2xl border px-3.5 py-3 text-left transition-all ${
-                            isChecked
-                              ? "border-success/40 bg-success-subtle/35"
-                              : "border-border bg-surface-card shadow-[0_1px_2px_rgba(24,24,27,0.03)] hover:border-border-strong"
-                          }`}
-                        >
-                          <span
-                            aria-hidden="true"
-                            className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                              isChecked
-                                ? "border-success bg-success text-success-foreground"
-                                : "border-border-strong bg-background"
-                            }`}
-                          >
-                            {isChecked && <Check className="h-3 w-3 stroke-[3]" />}
-                          </span>
-
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span
-                                className={`font-sinhala text-sm font-semibold ${
-                                  isChecked
-                                    ? "text-muted-foreground line-through"
-                                    : "text-foreground"
-                                }`}
-                              >
-                                {ingredient.name_si}
-                              </span>
-
-                              <div className="flex items-center gap-1.5">
-                                {ingredient.display_quantity_si && (
-                                  <span className="font-sinhala text-sm font-medium text-foreground">
-                                    {ingredient.display_quantity_si}
-                                  </span>
-                                )}
-                                {ingredient.is_estimated && (
-                                  <span className="font-sinhala rounded-md bg-warning-subtle px-1.5 py-0.5 text-[10px] font-semibold text-warning">
-                                    දළ · Approx
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-
-                            {ingredient.substitution_note_si && (
-                              <p className="font-sinhala mt-1 text-xs leading-snug text-muted-foreground">
-                                {ingredient.substitution_note_si}
-                              </p>
-                            )}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-              </>
-            )}
-
-            {typeof cookStage === "number" && guidedStepObj && (
+      <main className="animate-fade-slide-up mx-auto max-w-6xl px-3 pt-4 sm:px-6 sm:pt-6">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.02fr)_minmax(0,1fr)] lg:items-start lg:gap-7">
+          {/* Left media and customization rail (stacks cleanly above on mobile, sticky on desktop) */}
+          <div className="space-y-3.5 lg:sticky lg:top-[8.5rem]">
+            {isVideoExpanded ? (
               <section
-                aria-label={`Step ${cookStage + 1}`}
-                className="card-elevated space-y-5 rounded-3xl p-5 sm:p-7"
+                aria-label="Recipe Video"
+                className="card-elevated overflow-hidden rounded-2xl p-2.5 sm:p-3"
               >
-                <div className="space-y-2.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-sinhala inline-flex items-center rounded-full bg-primary px-3 py-1 text-xs font-bold text-primary-foreground">
-                      පියවර {cookStage + 1} / {totalSteps}
+                <div className="mb-2 flex items-center justify-between gap-2 px-1">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="font-sinhala truncate text-xs font-semibold text-foreground">
+                      {viewMode === "guided" && typeof cookStage === "number" && guidedStepObj
+                        ? guidedStepObj.is_inferred
+                          ? "Added Prep — reference video"
+                          : `Step ${cookStage + 1} · ${formatTimestamp(
+                              guidedStepObj.timestamp_seconds
+                            )}`
+                        : recipe.title_en}
                     </span>
-                    {guidedStepObj.stage_label_si && (
-                      <h1 className="font-sinhala text-base font-bold text-foreground sm:text-lg">
-                        {guidedStepObj.stage_label_si}
-                      </h1>
-                    )}
-                  </div>
 
-                  <StepProvenanceBadges step={guidedStepObj} />
-                </div>
-
-                <p className={`font-sinhala text-foreground ${stepTextSizeClass}`}>
-                  {guidedStepObj.written_si}
-                </p>
-
-                {showEnglishRef && guidedStepObj.written_en && (
-                  <p className="border-t border-border pt-3 text-sm leading-relaxed text-muted-foreground">
-                    {guidedStepObj.written_en}
-                  </p>
-                )}
-
-                <SinhalaAudioPlayer
-                  src={activeAudioUrl}
-                  trackTitle={activeAudioTitle}
-                  trackSubtitle={activeAudioSubtitle}
-                  playerId="main-stage"
-                  activePlayerId={activePlayerId}
-                  onActivate={handleActivatePlayer}
-                  onPlaybackChange={setIsMainPlaying}
-                  playTrigger={playTrigger}
-                  onPrev={handlePrevTrack}
-                  onNext={handleNextTrack}
-                  onRestart={handleRestartAudio}
-                  onEnded={handleTrackEnded}
-                  hasPrev={hasPrevTrack}
-                  hasNext={hasNextTrack}
-                />
-
-                {!guidedStepObj.is_inferred && (
-                  <div className="pt-0.5">
-                    {isVideoExpanded ? (
-                      <div className="space-y-2.5">
-                        <div className="flex items-center justify-between">
-                          <span className="font-mono text-xs font-medium text-muted-foreground">
-                            Clip at {formatTimestamp(guidedStepObj.timestamp_seconds)}
+                    {viewMode === "guided" &&
+                      typeof cookStage === "number" &&
+                      guidedStepObj &&
+                      !guidedStepObj.is_inferred && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleOpenStepVideo(
+                              guidedStepObj.step_number,
+                              guidedStepObj.timestamp_seconds
+                            )
+                          }
+                          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-primary px-2 py-0.5 font-mono text-[11px] font-semibold text-primary-foreground transition-colors hover:bg-primary-hover"
+                        >
+                          <PlayCircle className="h-3 w-3" />
+                          <span>
+                            Jump {formatTimestamp(guidedStepObj.timestamp_seconds)}
                           </span>
-                          <button
-                            type="button"
-                            onClick={handleCloseVideo}
-                            className="font-sinhala inline-flex cursor-pointer items-center gap-1 rounded-xl bg-surface-elevated px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                            <span>වීඩියෝව වසන්න · Hide video</span>
-                          </button>
-                        </div>
-                        <YouTubePlayer
-                          videoId={recipe.youtube_video_id}
-                          title={recipe.title_en}
-                          initialStartSeconds={guidedStepObj.timestamp_seconds}
-                          startSeconds={videoStartSeconds}
-                          playTrigger={videoPlayTrigger}
-                          onPlayStart={handleVideoPlayStart}
-                          onTimeUpdate={handleVideoTimeUpdate}
-                        />
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleOpenStepVideo(
-                            guidedStepObj.step_number,
-                            guidedStepObj.timestamp_seconds
-                          )
-                        }
-                        className="font-sinhala inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-border bg-background/70 px-4 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-surface-hover"
-                      >
-                        <PlayCircle className="h-4 w-4 text-primary" />
-                        <span>
-                          වීඩියෝව බලන්න · Watch clip (
-                          {formatTimestamp(guidedStepObj.timestamp_seconds)})
-                        </span>
-                      </button>
-                    )}
+                        </button>
+                      )}
                   </div>
-                )}
-              </section>
-            )}
 
-            {cookStage === "done" && (
-              <section className="card-elevated space-y-5 rounded-3xl p-6 text-center sm:p-8">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-success-subtle text-success">
-                  <CheckCircle2 className="h-6 w-6" />
-                </div>
-                <div className="space-y-1.5">
-                  <h1 className="font-sinhala text-2xl font-bold text-foreground">
-                    කෑම සූදානම්! · Dish Ready
-                  </h1>
-                  <p className="font-sinhala text-sm text-muted-foreground">
-                    {recipe.title_si} පියවර {totalSteps} සාර්ථකව අවසන් කළා.
-                  </p>
-                </div>
-
-                <div className="flex flex-col gap-2.5 pt-2 sm:flex-row sm:justify-center">
                   <button
                     type="button"
-                    onClick={() => setViewMode("overview")}
-                    className="font-sinhala inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-2xl border border-border bg-surface-card px-4 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-surface-hover"
+                    onClick={toggleVideoExpanded}
+                    className="font-sinhala shrink-0 cursor-pointer rounded-lg bg-surface-elevated px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
                   >
-                    <List className="h-4 w-4" />
-                    <span>සියලු පියවර බලන්න · All Steps</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsAiChatOpen(true)}
-                    className="font-sinhala inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover"
-                  >
-                    <Sparkles className="h-4 w-4 text-success-accent" />
-                    <span>Ask AI · වෙනස් කරන්න</span>
+                    සඟවන්න · Hide
                   </button>
                 </div>
-              </section>
-            )}
-          </div>
-        ) : (
-          <div className="mx-auto max-w-3xl space-y-5">
-            <div className="space-y-1.5">
-              <h1 className="font-sinhala text-xl font-bold text-foreground sm:text-2xl">
-                {recipe.title_si}
-              </h1>
-              <p className="text-xs text-muted-foreground">
-                {[recipe.title_en, recipe.cooking_method]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </p>
-              {recipe.summary_si && (
-                <p className="font-sinhala text-sm leading-relaxed text-muted-foreground">
-                  {recipe.summary_si}
-                </p>
-              )}
-              {homeownerNote && (
-                <p className="font-sinhala mt-2 rounded-xl bg-accent-warm px-3.5 py-2 text-xs text-accent-warm-foreground">
-                  <span className="font-semibold">සටහන · Note: </span>
-                  {homeownerNote}
-                </p>
-              )}
-            </div>
 
-            {isVideoExpanded && (
-              <section aria-label="YouTube Clip" className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs text-muted-foreground">
-                    Video preview
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleCloseVideo}
-                    className="font-sinhala inline-flex cursor-pointer items-center gap-1 rounded-xl bg-surface-elevated px-3 py-1 text-xs font-medium text-foreground hover:bg-surface-hover"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                    <span>වසන්න · Hide video</span>
-                  </button>
-                </div>
                 <YouTubePlayer
                   videoId={recipe.youtube_video_id}
                   title={recipe.title_en}
-                  initialStartSeconds={videoStartSeconds}
+                  initialStartSeconds={initialVideoStartSeconds}
                   startSeconds={videoStartSeconds}
                   playTrigger={videoPlayTrigger}
                   onPlayStart={handleVideoPlayStart}
                   onTimeUpdate={handleVideoTimeUpdate}
                 />
               </section>
+            ) : (
+              <button
+                type="button"
+                onClick={toggleVideoExpanded}
+                className="card-elevated flex w-full cursor-pointer items-center justify-between rounded-2xl px-4 py-2.5 text-xs font-semibold text-foreground transition-colors hover:bg-surface-hover"
+              >
+                <span className="font-sinhala inline-flex items-center gap-2">
+                  <PlayCircle className="h-4 w-4 text-primary" />
+                  <span>YouTube වීඩියෝව පෙන්වන්න · Show Video</span>
+                </span>
+                <span className="text-[11px] text-muted-foreground">Tap</span>
+              </button>
             )}
 
-            <SinhalaAudioPlayer
-              src={activeAudioUrl}
-              trackTitle={activeAudioTitle}
-              trackSubtitle={activeAudioSubtitle}
-              playerId="main-stage"
-              activePlayerId={activePlayerId}
-              onActivate={handleActivatePlayer}
-              onPlaybackChange={setIsMainPlaying}
-              playTrigger={playTrigger}
-              onPrev={handlePrevTrack}
-              onNext={handleNextTrack}
-              onRestart={handleRestartAudio}
-              onEnded={handleTrackEnded}
-              hasPrev={hasPrevTrack}
-              hasNext={hasNextTrack}
-            />
+            <section aria-label="Sinhala Audio Playback">
+              <SinhalaAudioPlayer
+                src={activeAudioUrl}
+                trackTitle={activeAudioTitle}
+                trackSubtitle={activeAudioSubtitle}
+                playerId="main-stage"
+                activePlayerId={activePlayerId}
+                onActivate={handleActivatePlayer}
+                onPlaybackChange={setIsMainPlaying}
+                playTrigger={playTrigger}
+                onPrev={handlePrevTrack}
+                onNext={handleNextTrack}
+                onRestart={handleRestartAudio}
+                onEnded={handleTrackEnded}
+                hasPrev={hasPrevTrack}
+                hasNext={hasNextTrack}
+              />
+            </section>
 
-            <section aria-label="All Ingredients" className="space-y-2">
+            {/* Desktop recipe change & Ask AI panel */}
+            <section
+              aria-label="Adjust recipe with AI"
+              className="hidden rounded-2xl border border-success/25 bg-gradient-to-br from-surface-card to-success-subtle/30 p-3.5 shadow-[0_1px_2px_rgba(24,24,27,0.03)] lg:block"
+            >
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-sinhala text-xs font-bold uppercase tracking-wide text-muted-foreground">
-                  අමුද්‍රව්‍ය · Ingredients ({currentServings} දෙනෙකුට)
-                </h2>
+                <div className="flex items-center gap-1.5">
+                  <Sparkles className="h-4 w-4 shrink-0 text-success" />
+                  <span className="font-sinhala text-xs font-bold text-foreground">
+                    වෙනස් කරන්න · Adjust this recipe with AI
+                  </span>
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => handlePlayTrack("ingredients")}
-                  className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl px-3 text-xs font-medium transition-colors ${
-                    isPlayingIngredients
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-surface-elevated text-foreground hover:bg-surface-hover"
-                  }`}
+                  onClick={() => setIsAiChatOpen(true)}
+                  className="font-sinhala inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-hover"
                 >
-                  {isPlayingIngredients ? (
-                    <>
-                      <Pause className="h-3.5 w-3.5 fill-current" />
-                      <span className="font-sinhala">නවත්වන්න</span>
-                    </>
-                  ) : (
-                    <>
-                      <Play className="h-3.5 w-3.5 fill-current" />
-                      <span className="font-sinhala">අසන්න</span>
-                    </>
+                  <span>Ask AI · කතා කරන්න</span>
+                  {activeChangeCount > 0 && (
+                    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-success text-[10px] font-bold text-success-foreground">
+                      {activeChangeCount}
+                    </span>
                   )}
                 </button>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {displayedIngredients.map((ingredient) => (
-                  <div
-                    key={ingredient.id}
-                    title={ingredient.substitution_note_si ?? undefined}
-                    className="font-sinhala inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-surface-card px-2.5 py-1.5 text-xs text-foreground shadow-[0_1px_2px_rgba(24,24,27,0.03)]"
+
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {QUICK_ADJUST_BUTTONS.map((btn) => (
+                  <button
+                    key={btn.id}
+                    type="button"
+                    onClick={() => handleQuickAdjust(btn.prompt)}
+                    className="font-sinhala inline-flex h-8 cursor-pointer items-center gap-1 rounded-full border border-border-strong bg-surface-card px-3 text-xs font-medium text-foreground transition-all hover:bg-surface-hover active:scale-95"
                   >
-                    <span className="font-medium">{ingredient.name_si}</span>
-                    {ingredient.display_quantity_si && (
-                      <span className="text-muted-foreground">
-                        · {ingredient.display_quantity_si}
-                      </span>
-                    )}
-                    {ingredient.is_estimated && (
-                      <span className="rounded-md bg-warning-subtle px-1.5 py-0.5 text-[10px] font-semibold text-warning">
-                        දළ
-                      </span>
-                    )}
-                  </div>
+                    <Sparkles className="h-3 w-3 shrink-0 text-success" />
+                    <span>{btn.label}</span>
+                  </button>
                 ))}
               </div>
             </section>
+          </div>
 
-            <section aria-label="All Steps" className="space-y-2">
-              <h2 className="font-sinhala text-xs font-bold uppercase tracking-wide text-muted-foreground">
-                සියලු පියවර · Steps ({displayedSteps.length})
-              </h2>
-              <ol className="space-y-2">
-                {displayedSteps.map((step, index) => {
-                  const isSelected = selectedTrack === step.step_number;
-                  const isStepPlaying = isSelected && isMainPlaying;
-                  return (
-                    <li
-                      key={step.step_number}
-                      className={`card-elevated rounded-2xl p-4 transition-all ${
-                        isSelected ? "border-primary/45 ring-1 ring-primary/15" : ""
-                      }`}
-                    >
-                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleGoToStepIndex(index)}
-                          className="flex min-w-0 cursor-pointer items-center gap-2 text-left"
-                        >
-                          <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-primary text-xs font-bold text-primary-foreground">
-                            {index + 1}
-                          </span>
-                          <span className="font-sinhala truncate text-sm font-semibold text-foreground">
-                            {step.stage_label_si || `පියවර ${step.step_number}`}
-                          </span>
-                        </button>
-
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handlePlayTrack(step.step_number)}
-                            className={`inline-flex cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-medium transition-colors ${
-                              isStepPlaying
-                                ? "bg-primary text-primary-foreground"
-                                : "bg-surface-elevated text-foreground hover:bg-surface-hover"
-                            }`}
-                          >
-                            <Volume2 className="h-3.5 w-3.5" />
-                            <span className="font-sinhala">
-                              {isStepPlaying ? "නවත්වන්න" : "සවන් දෙන්න"}
-                            </span>
-                          </button>
-
-                          {!step.is_inferred && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleStepSeekVideo(
-                                  step.step_number,
-                                  step.timestamp_seconds
-                                )
-                              }
-                              className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-surface-elevated px-2.5 py-1 font-mono text-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground"
-                            >
-                              <PlayCircle className="h-3.5 w-3.5" />
-                              <span>{formatTimestamp(step.timestamp_seconds)}</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="mb-2">
-                        <StepProvenanceBadges step={step} />
-                      </div>
-
-                      <p
-                        className={`font-sinhala leading-[1.7] text-foreground ${
-                          largeSinhalaText
-                            ? "text-[17px] font-medium"
-                            : "text-[14.5px]"
-                        }`}
-                      >
-                        {step.written_si}
+          {/* Right main cook content */}
+          <div className="min-w-0 space-y-4">
+            {viewMode === "guided" ? (
+              <>
+                {cookStage === "prep" && (
+                  <>
+                    <section className="card-elevated rounded-3xl p-4 sm:p-6">
+                      <h1 className="font-sinhala text-lg font-bold leading-snug text-foreground sm:text-2xl">
+                        {recipe.title_si}
+                      </h1>
+                      <p className="mt-0.5 text-xs font-medium text-muted-foreground">
+                        {[recipe.title_en, recipe.cooking_method]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </p>
-
-                      {showEnglishRef && step.written_en && (
-                        <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                          {step.written_en}
+                      {recipe.summary_si && (
+                        <p className="font-sinhala mt-2 text-xs leading-relaxed text-muted-foreground sm:text-sm">
+                          {recipe.summary_si}
                         </p>
                       )}
-                    </li>
-                  );
-                })}
-              </ol>
+
+                      {homeownerNote && (
+                        <p className="font-sinhala mt-3 rounded-xl bg-accent-warm px-3.5 py-2 text-xs leading-relaxed text-accent-warm-foreground">
+                          <span className="font-semibold">සටහන · Note: </span>
+                          {homeownerNote}
+                        </p>
+                      )}
+
+                      {(hasAppliedChanges || isModified) && (
+                        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                          {appliedChanges.map((badge, idx) => (
+                            <span
+                              key={idx}
+                              className="font-sinhala inline-flex items-center rounded-full bg-success-subtle px-2.5 py-0.5 text-xs font-medium text-success"
+                            >
+                              {badge}
+                            </span>
+                          ))}
+                          <button
+                            type="button"
+                            disabled={isResetting}
+                            onClick={() => void handleResetChanges()}
+                            className="font-sinhala inline-flex cursor-pointer items-center gap-1 rounded-full bg-surface-elevated px-2.5 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover disabled:cursor-wait disabled:opacity-60"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            <span>
+                              {isResetting
+                                ? "පත් කරමින්..."
+                                : "මුල් වට්ටෝරුවට · Original"}
+                            </span>
+                          </button>
+                        </div>
+                      )}
+                    </section>
+
+                    <section
+                      aria-label="Ingredient Checklist"
+                      className="space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between px-1">
+                        <h2 className="font-sinhala text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                          අමුද්‍රව්‍ය සූදානම් කරගන්න · Ingredients (
+                          {currentServings} දෙනෙකුට)
+                        </h2>
+                        <span className="text-xs font-semibold tabular-nums text-muted-foreground">
+                          {checkedIngredientIds.length}/
+                          {displayedIngredients.length}
+                        </span>
+                      </div>
+
+                      <div className="space-y-2">
+                        {displayedIngredients.map((ingredient) => {
+                          const isChecked = checkedIngredientIds.includes(
+                            ingredient.id
+                          );
+                          return (
+                            <button
+                              key={ingredient.id}
+                              type="button"
+                              role="checkbox"
+                              aria-checked={isChecked}
+                              onClick={() =>
+                                toggleIngredientChecked(ingredient.id)
+                              }
+                              className={`flex min-h-[52px] w-full cursor-pointer items-start gap-3 rounded-2xl border px-3.5 py-3 text-left transition-all ${
+                                isChecked
+                                  ? "border-success/40 bg-success-subtle/35"
+                                  : "border-border bg-surface-card shadow-[0_1px_2px_rgba(24,24,27,0.03)] hover:border-border-strong"
+                              }`}
+                            >
+                              <span
+                                aria-hidden="true"
+                                className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                                  isChecked
+                                    ? "border-success bg-success text-success-foreground"
+                                    : "border-border-strong bg-background"
+                                }`}
+                              >
+                                {isChecked && (
+                                  <Check className="h-3 w-3 stroke-[3]" />
+                                )}
+                              </span>
+
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span
+                                    className={`font-sinhala text-sm font-semibold ${
+                                      isChecked
+                                        ? "text-muted-foreground line-through"
+                                        : "text-foreground"
+                                    }`}
+                                  >
+                                    {ingredient.name_si}
+                                  </span>
+
+                                  <div className="flex items-center gap-1.5">
+                                    {ingredient.display_quantity_si && (
+                                      <span className="font-sinhala text-sm font-medium text-foreground">
+                                        {ingredient.display_quantity_si}
+                                      </span>
+                                    )}
+                                    {ingredient.is_estimated && (
+                                      <span className="font-sinhala rounded-md bg-warning-subtle px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                                        දළ · Approx
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {ingredient.substitution_note_si && (
+                                  <p className="font-sinhala mt-1 text-xs leading-snug text-muted-foreground">
+                                    {ingredient.substitution_note_si}
+                                  </p>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="hidden pt-2 lg:block">
+                        <button
+                          type="button"
+                          onClick={handleNextStage}
+                          className="font-sinhala inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-primary px-5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover active:scale-[0.99]"
+                        >
+                          <span>
+                            {totalSteps > 0
+                              ? "පිසීම අරඹන්න · Start Step 1"
+                              : "අවසන් කරන්න · Done"}
+                          </span>
+                          <ArrowRight className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </section>
+                  </>
+                )}
+
+                {typeof cookStage === "number" && guidedStepObj && (
+                  <section
+                    aria-label={`Step ${cookStage + 1}`}
+                    className="card-elevated space-y-4 rounded-3xl p-5 sm:p-6"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-sinhala inline-flex items-center rounded-full bg-primary px-3 py-1 text-xs font-bold text-primary-foreground">
+                            පියවර {cookStage + 1} / {totalSteps}
+                          </span>
+                          {guidedStepObj.stage_label_si && (
+                            <h1 className="font-sinhala text-base font-bold text-foreground sm:text-lg">
+                              {guidedStepObj.stage_label_si}
+                            </h1>
+                          )}
+                        </div>
+
+                        {!guidedStepObj.is_inferred && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleOpenStepVideo(
+                                guidedStepObj.step_number,
+                                guidedStepObj.timestamp_seconds
+                              )
+                            }
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-surface-elevated px-2.5 py-1.5 font-mono text-xs font-medium text-foreground transition-colors hover:bg-surface-hover"
+                          >
+                            <PlayCircle className="h-3.5 w-3.5 text-primary" />
+                            <span>
+                              {formatTimestamp(guidedStepObj.timestamp_seconds)}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+
+                      <StepProvenanceBadges step={guidedStepObj} />
+                    </div>
+
+                    <p
+                      className={`font-sinhala text-foreground ${stepTextSizeClass}`}
+                    >
+                      {guidedStepObj.written_si}
+                    </p>
+
+                    {showEnglishRef && guidedStepObj.written_en && (
+                      <p className="border-t border-border pt-3 text-sm leading-relaxed text-muted-foreground">
+                        {guidedStepObj.written_en}
+                      </p>
+                    )}
+
+                    <div className="hidden items-center justify-between gap-3 border-t border-border pt-4 lg:flex">
+                      <button
+                        type="button"
+                        onClick={handlePrevStage}
+                        className="font-sinhala inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-border bg-surface-card px-4 text-xs font-semibold text-foreground transition-colors hover:bg-surface-hover"
+                      >
+                        <ArrowLeft className="h-4 w-4" />
+                        <span>පසුපසට · Back</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleNextStage}
+                        className="font-sinhala inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-primary px-5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover active:scale-[0.99]"
+                      >
+                        <span>
+                          {isOnFinalStep
+                            ? "අවසන් කරන්න · Finish"
+                            : "ඊළඟ පියවර · Next Step"}
+                        </span>
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </section>
+                )}
+
+                {cookStage === "done" && (
+                  <section className="card-elevated space-y-5 rounded-3xl p-6 text-center sm:p-8">
+                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-success-subtle text-success">
+                      <CheckCircle2 className="h-6 w-6" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <h1 className="font-sinhala text-2xl font-bold text-foreground">
+                        කෑම සූදානම්! · Dish Ready
+                      </h1>
+                      <p className="font-sinhala text-sm text-muted-foreground">
+                        {recipe.title_si} පියවර {totalSteps} සාර්ථකව අවසන් කළා.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-col gap-2.5 pt-2 sm:flex-row sm:justify-center">
+                      <button
+                        type="button"
+                        onClick={() => setViewMode("overview")}
+                        className="font-sinhala inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-2xl border border-border bg-surface-card px-4 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-surface-hover"
+                      >
+                        <List className="h-4 w-4" />
+                        <span>සියලු පියවර බලන්න · All Steps</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleGoToPrep}
+                        className="font-sinhala inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover"
+                      >
+                        <RotateCcw className="h-4 w-4" />
+                        <span>මුල සිට · Start Over</span>
+                      </button>
+                    </div>
+                  </section>
+                )}
+              </>
+            ) : (
+              <div className="space-y-4">
+                <section className="card-elevated rounded-3xl p-4 sm:p-5">
+                  <h1 className="font-sinhala text-lg font-bold text-foreground sm:text-xl">
+                    {recipe.title_si}
+                  </h1>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {[recipe.title_en, recipe.cooking_method]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                  {recipe.summary_si && (
+                    <p className="font-sinhala mt-2 text-xs leading-relaxed text-muted-foreground sm:text-sm">
+                      {recipe.summary_si}
+                    </p>
+                  )}
+                  {homeownerNote && (
+                    <p className="font-sinhala mt-2.5 rounded-xl bg-accent-warm px-3.5 py-2 text-xs text-accent-warm-foreground">
+                      <span className="font-semibold">සටහන · Note: </span>
+                      {homeownerNote}
+                    </p>
+                  )}
+                </section>
+
+                <section aria-label="All Ingredients" className="space-y-2">
+                  <div className="flex items-center justify-between gap-2 px-1">
+                    <h2 className="font-sinhala text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                      අමුද්‍රව්‍ය · Ingredients ({currentServings} දෙනෙකුට)
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => handlePlayTrack("ingredients")}
+                      className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl px-3 text-xs font-medium transition-colors ${
+                        isPlayingIngredients
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-surface-elevated text-foreground hover:bg-surface-hover"
+                      }`}
+                    >
+                      {isPlayingIngredients ? (
+                        <>
+                          <Pause className="h-3.5 w-3.5 fill-current" />
+                          <span className="font-sinhala">නවත්වන්න</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="h-3.5 w-3.5 fill-current" />
+                          <span className="font-sinhala">අසන්න</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {displayedIngredients.map((ingredient) => (
+                      <div
+                        key={ingredient.id}
+                        title={ingredient.substitution_note_si ?? undefined}
+                        className="font-sinhala inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-surface-card px-2.5 py-1.5 text-xs text-foreground shadow-[0_1px_2px_rgba(24,24,27,0.03)]"
+                      >
+                        <span className="font-medium">{ingredient.name_si}</span>
+                        {ingredient.display_quantity_si && (
+                          <span className="text-muted-foreground">
+                            · {ingredient.display_quantity_si}
+                          </span>
+                        )}
+                        {ingredient.is_estimated && (
+                          <span className="rounded-md bg-warning-subtle px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                            දළ
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <section aria-label="All Steps" className="space-y-2">
+                  <h2 className="font-sinhala px-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                    සියලු පියවර · Steps ({displayedSteps.length})
+                  </h2>
+                  <ol className="space-y-2">
+                    {displayedSteps.map((step, index) => {
+                      const isSelected = selectedTrack === step.step_number;
+                      const isStepPlaying = isSelected && isMainPlaying;
+                      return (
+                        <li
+                          key={step.step_number}
+                          className={`card-elevated rounded-2xl p-4 transition-all ${
+                            isSelected
+                              ? "border-primary/45 ring-1 ring-primary/15"
+                              : ""
+                          }`}
+                        >
+                          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleGoToStepIndex(index)}
+                              className="flex min-w-0 cursor-pointer items-center gap-2 text-left"
+                            >
+                              <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-primary text-xs font-bold text-primary-foreground">
+                                {index + 1}
+                              </span>
+                              <span className="font-sinhala truncate text-sm font-semibold text-foreground">
+                                {step.stage_label_si ||
+                                  `පියවර ${step.step_number}`}
+                              </span>
+                            </button>
+
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handlePlayTrack(step.step_number)
+                                }
+                                className={`inline-flex cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-medium transition-colors ${
+                                  isStepPlaying
+                                    ? "bg-primary text-primary-foreground"
+                                    : "bg-surface-elevated text-foreground hover:bg-surface-hover"
+                                }`}
+                              >
+                                <Volume2 className="h-3.5 w-3.5" />
+                                <span className="font-sinhala">
+                                  {isStepPlaying ? "නවත්වන්න" : "සවන් දෙන්න"}
+                                </span>
+                              </button>
+
+                              {!step.is_inferred && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleStepSeekVideo(
+                                      step.step_number,
+                                      step.timestamp_seconds
+                                    )
+                                  }
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-surface-elevated px-2.5 py-1 font-mono text-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+                                >
+                                  <PlayCircle className="h-3.5 w-3.5" />
+                                  <span>
+                                    {formatTimestamp(step.timestamp_seconds)}
+                                  </span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="mb-2">
+                            <StepProvenanceBadges step={step} />
+                          </div>
+
+                          <p
+                            className={`font-sinhala leading-[1.7] text-foreground ${
+                              largeSinhalaText
+                                ? "text-[17px] font-medium"
+                                : "text-[14.5px]"
+                            }`}
+                          >
+                            {step.written_si}
+                          </p>
+
+                          {showEnglishRef && step.written_en && (
+                            <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                              {step.written_en}
+                            </p>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </section>
+              </div>
+            )}
+
+            {/* Mobile recipe customization strip */}
+            <section
+              aria-label="Mobile quick recipe adjustments"
+              className="rounded-2xl border border-success/25 bg-gradient-to-br from-surface-card to-success-subtle/30 p-3 shadow-[0_1px_2px_rgba(24,24,27,0.03)] lg:hidden"
+            >
+              <div className="mb-2 flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-success" />
+                <span className="font-sinhala text-xs font-bold text-foreground">
+                  වෙනස් කරන්න · Adjust Recipe with AI
+                </span>
+              </div>
+
+              <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                {QUICK_ADJUST_BUTTONS.map((btn) => (
+                  <button
+                    key={btn.id}
+                    type="button"
+                    onClick={() => handleQuickAdjust(btn.prompt)}
+                    className="font-sinhala inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border-strong bg-surface-card px-3 text-xs font-medium text-foreground transition-all hover:bg-surface-hover active:scale-95"
+                  >
+                    <Sparkles className="h-3 w-3 shrink-0 text-success" />
+                    <span>{btn.label}</span>
+                  </button>
+                ))}
+              </div>
             </section>
           </div>
-        )}
+        </div>
       </main>
 
       {viewMode === "guided" && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border/80 bg-background/95 px-3 py-2.5 backdrop-blur-md pb-[max(0.65rem,env(safe-area-inset-bottom))] sm:px-6">
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border/80 bg-background/95 px-3 py-2.5 backdrop-blur-md pb-[max(0.65rem,env(safe-area-inset-bottom))] lg:hidden">
           <div className="mx-auto flex max-w-2xl items-center gap-2">
             {cookStage !== "prep" && (
               <button
                 type="button"
                 onClick={handlePrevStage}
-                className="font-sinhala inline-flex min-h-12 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-border bg-surface-card px-3.5 text-xs font-semibold text-foreground transition-colors hover:bg-surface-hover"
+                className="font-sinhala inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-2xl border border-border bg-surface-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-surface-hover"
               >
                 <ArrowLeft className="h-4 w-4" />
-                <span>පසුපසට · Back</span>
+                <span>Back</span>
               </button>
             )}
 
@@ -983,13 +1179,13 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
               type="button"
               onClick={() => setIsAiChatOpen(true)}
               aria-label="Ask Muluthangeya AI or modify recipe"
-              className="font-sinhala inline-flex min-h-12 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-border bg-surface-card px-3.5 text-xs font-semibold text-foreground transition-colors hover:bg-surface-hover"
+              className="font-sinhala inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-success/35 bg-success-subtle/40 px-3 text-xs font-semibold text-foreground transition-colors hover:bg-success-subtle"
             >
               <Sparkles className="h-4 w-4 shrink-0 text-success" />
               <span>Ask AI</span>
-              {(appliedChanges.length > 0 || isModified) && (
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-success text-[10px] font-bold text-success-foreground">
-                  {appliedChanges.length > 0 ? appliedChanges.length : 1}
+              {activeChangeCount > 0 && (
+                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-success text-[10px] font-bold text-success-foreground">
+                  {activeChangeCount}
                 </span>
               )}
             </button>
@@ -998,27 +1194,27 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
               <button
                 type="button"
                 onClick={handleGoToPrep}
-                className="font-sinhala inline-flex min-h-12 flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover"
+                className="font-sinhala inline-flex min-h-11 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-2xl bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover"
               >
-                <RotateCcw className="h-4 w-4" />
-                <span>මුල සිට බලන්න · Start Over</span>
+                <RotateCcw className="h-4 w-4 shrink-0" />
+                <span className="truncate">Start Over</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={handleNextStage}
-                className="font-sinhala inline-flex min-h-12 flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover active:scale-[0.99]"
+                className="font-sinhala inline-flex min-h-11 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-2xl bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover active:scale-[0.99]"
               >
-                <span>
+                <span className="truncate">
                   {cookStage === "prep"
                     ? totalSteps > 0
-                      ? "පිසීම අරඹන්න · Start Step 1"
-                      : "අවසන් කරන්න · Done"
+                      ? "Start Step 1"
+                      : "Done"
                     : isOnFinalStep
-                      ? "අවසන් කරන්න · Finish"
-                      : "ඊළඟ පියවර · Next Step"}
+                      ? "Finish"
+                      : "Next Step"}
                 </span>
-                <ArrowRight className="h-4 w-4" />
+                <ArrowRight className="h-4 w-4 shrink-0" />
               </button>
             )}
           </div>
@@ -1029,9 +1225,7 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
         chat={chat}
         isOpen={isAiChatOpen}
         activePlayerId={activePlayerId}
-        activeChangeCount={
-          appliedChanges.length > 0 ? appliedChanges.length : isModified ? 1 : 0
-        }
+        activeChangeCount={activeChangeCount}
         isResetting={isResetting}
         hideFloatingTrigger={viewMode === "guided"}
         onOpenChange={setIsAiChatOpen}
