@@ -15,7 +15,7 @@ interface KitchenAiChatSheetProps {
   activePlayerId: string | null;
   activeChangeCount: number;
   isResetting: boolean;
-  hideFloatingTrigger?: boolean;
+  hideFloatingTriggerOnMobile?: boolean;
   onOpenChange: (open: boolean) => void;
   onActivatePlayer: (playerId: string) => void;
   onSeekVideo: (timestampSeconds: number) => void;
@@ -27,7 +27,7 @@ export function KitchenAiChatSheet({
   activePlayerId,
   activeChangeCount,
   isResetting,
-  hideFloatingTrigger = false,
+  hideFloatingTriggerOnMobile = false,
   onOpenChange,
   onActivatePlayer,
   onSeekVideo,
@@ -87,13 +87,17 @@ export function KitchenAiChatSheet({
 
   return (
     <>
-      {!isOpen && !hideFloatingTrigger && (
-        <div className="fixed right-4 bottom-5 z-40 sm:right-6 sm:bottom-6">
+      {!isOpen && (
+        <div
+          className={`fixed right-4 bottom-5 z-40 sm:right-6 sm:bottom-6 ${
+            hideFloatingTriggerOnMobile ? "hidden lg:block" : ""
+          }`}
+        >
           <button
             type="button"
             onClick={() => onOpenChange(true)}
             aria-label="Ask Muluthangeya AI or modify recipe"
-            className="flex h-11 cursor-pointer items-center gap-2 rounded-full bg-primary pr-4 pl-3.5 text-primary-foreground transition-all hover:bg-primary-hover active:scale-95"
+            className="flex h-11 cursor-pointer items-center gap-2 rounded-full bg-primary pr-4 pl-3.5 text-primary-foreground shadow-lg transition-all hover:bg-primary-hover active:scale-95"
           >
             <Sparkles className="h-4 w-4 shrink-0 text-success-accent" />
             <span className="font-sinhala text-xs font-semibold">

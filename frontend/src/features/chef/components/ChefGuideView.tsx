@@ -647,7 +647,7 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
             {/* Lightweight desktop customization row */}
             <section
               aria-label="Adjust recipe with AI"
-              className="hidden space-y-2 pt-1 lg:block"
+              className="hidden space-y-2.5 rounded-2xl border border-border/80 bg-surface-card p-3.5 lg:block"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-sinhala inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
@@ -658,11 +658,12 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
                 <button
                   type="button"
                   onClick={() => setIsAiChatOpen(true)}
-                  className="font-sinhala inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-hover"
+                  className="font-sinhala inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-success px-3.5 text-xs font-semibold text-success-foreground shadow-xs transition-opacity hover:opacity-95"
                 >
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
                   <span>Ask AI</span>
                   {activeChangeCount > 0 && (
-                    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-success text-[10px] font-bold text-success-foreground">
+                    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-background text-[10px] font-bold text-success">
                       {activeChangeCount}
                     </span>
                   )}
@@ -1296,13 +1297,29 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
             {/* Lightweight mobile recipe customization row */}
             <section
               aria-label="Mobile quick recipe adjustments"
-              className="space-y-2 pt-1 lg:hidden"
+              className="space-y-2.5 rounded-2xl border border-border/80 bg-surface-card p-3.5 lg:hidden"
             >
-              <div className="flex items-center gap-1.5 px-0.5">
-                <Sparkles className="h-3.5 w-3.5 shrink-0 text-success" />
-                <span className="font-sinhala text-xs font-semibold text-muted-foreground">
-                  Adjust with AI · වෙනස් කරන්න
-                </span>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-success" />
+                  <span className="font-sinhala text-xs font-semibold text-muted-foreground">
+                    Adjust with AI · වෙනස් කරන්න
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setIsAiChatOpen(true)}
+                  className="font-sinhala inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-success px-3.5 text-xs font-semibold text-success-foreground shadow-xs transition-opacity hover:opacity-95"
+                >
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                  <span>Ask AI</span>
+                  {activeChangeCount > 0 && (
+                    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-background text-[10px] font-bold text-success">
+                      {activeChangeCount}
+                    </span>
+                  )}
+                </button>
               </div>
 
               <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
@@ -1340,12 +1357,12 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
               type="button"
               onClick={() => setIsAiChatOpen(true)}
               aria-label="Ask Muluthangeya AI or modify recipe"
-              className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-success/35 bg-success-subtle/40 px-3 text-xs font-semibold text-foreground transition-colors hover:bg-success-subtle"
+              className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-2xl bg-success px-3.5 text-xs font-semibold text-success-foreground shadow-xs transition-all hover:opacity-95 active:scale-[0.98]"
             >
-              <Sparkles className="h-4 w-4 shrink-0 text-success" />
+              <Sparkles className="h-4 w-4 shrink-0" />
               <span>Ask AI</span>
               {activeChangeCount > 0 && (
-                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-success text-[10px] font-bold text-success-foreground">
+                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-background text-[10px] font-bold text-success">
                   {activeChangeCount}
                 </span>
               )}
@@ -1388,7 +1405,7 @@ export function ChefGuideView({ recipeId, shareToken }: ChefGuideViewProps) {
         activePlayerId={activePlayerId}
         activeChangeCount={activeChangeCount}
         isResetting={isResetting}
-        hideFloatingTrigger={viewMode === "guided"}
+        hideFloatingTriggerOnMobile={viewMode === "guided"}
         onOpenChange={setIsAiChatOpen}
         onActivatePlayer={handleActivatePlayer}
         onSeekVideo={handleSeekVideoOnly}
