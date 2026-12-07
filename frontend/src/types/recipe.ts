@@ -66,6 +66,8 @@ export interface LocalizedStep {
   audio_url: string;
   stage_label_si?: string | null;
   written_en?: string | null;
+  is_inferred?: boolean;
+  has_estimated_params?: boolean;
 }
 
 export interface RecipeResponse {

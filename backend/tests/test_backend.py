@@ -189,7 +189,7 @@ async def test_process_recipe_job_pipeline(tmp_path, monkeypatch):
             return _make_tts_response()
 
         contents = kwargs["contents"]
-        if isinstance(contents, str):
+        if isinstance(contents, str) and not contents.startswith("Audit this extracted recipe"):
             text_models_used["localize"] = model
             payload = {
                 "title_si": "ක්‍රීම් සුදුළූණු කුකුල් මස්",
@@ -275,7 +275,8 @@ async def test_process_recipe_job_pipeline(tmp_path, monkeypatch):
                 },
             ],
         }
-        text_models_used["extract"] = model
+        if not isinstance(contents, str):
+            text_models_used["extract"] = model
         return SimpleNamespace(text=json.dumps(extracted_payload, ensure_ascii=False))
 
     client = _MockGenAIClient(fake_generate_content)
@@ -489,7 +490,7 @@ async def test_fastapi_routes_end_to_end(tmp_path, monkeypatch):
                 text="ලුණු ටික පරිස්සමෙන් දාන්න. රස බලලා ගන්න.",
                 function_calls=None,
             )
-        if isinstance(contents, str):
+        if isinstance(contents, str) and not contents.startswith("Audit this extracted recipe"):
             return SimpleNamespace(
                 text=json.dumps(
                     {
@@ -1698,3 +1699,212 @@ async def test_security_headers_rate_limiting_and_login_lockdown(tmp_path, monke
             )
             assert rate_limited_login.status_code == 429
             assert "retry-after" in rate_limited_login.headers
+
+
+@pytest.mark.asyncio
+async def test_prerequisite_audit_inserts_missing_prep_step_and_flags_estimated_params(
+    tmp_path,
+    monkeypatch,
+):
+    db_path = str(tmp_path / "audit.db")
+    audio_dir = tmp_path / "audio"
+    monkeypatch.setenv("LOCAL_AUDIO_DIR", str(audio_dir))
+    monkeypatch.setenv("S3_BUCKET_NAME", "")
+    monkeypatch.setenv("PUBLIC_API_BASE_URL", "http://testserver")
+    monkeypatch.setenv("TTS_PROVIDER", "gemini")
+
+    settings = load_settings(database_path=db_path)
+    database = SQLiteDatabase(db_path)
+    database.initialize()
+    job_repository = JobRepository(database)
+    recipe_repository = RecipeRepository(database)
+
+    legacy_recipe = RecipeResponse(
+        id="legacy-shep",
+        youtube_url="https://www.youtube.com/watch?v=M_GNznvIN1E",
+        youtube_video_id="M_GNznvIN1E",
+        title_en="Legacy Dish",
+        title_si="පැරණි කෑම",
+        base_servings=4,
+        cooking_method="baking",
+        ingredients=[],
+        ingredients_spoken_script_si="අමුද්‍රව්‍ය ගන්න.",
+        ingredients_audio_url="http://testserver/audio/legacy-ing.mp3",
+        steps=[
+            LocalizedStep(
+                step_number=1,
+                written_si="උයන්න.",
+                spoken_script_si="උයන්න.",
+                timestamp_seconds=15,
+                audio_url="http://testserver/audio/legacy-1.mp3",
+            )
+        ],
+        created_at="2026-12-01T00:00:00Z",
+    )
+    recipe_repository.save(legacy_recipe)
+    database.execute(
+        "UPDATE recipes SET steps_json = ? WHERE id = ?",
+        (
+            json.dumps(
+                [
+                    {
+                        "step_number": 1,
+                        "written_si": "උයන්න.",
+                        "spoken_script_si": "උයන්න.",
+                        "timestamp_seconds": 15,
+                        "audio_url": "http://testserver/audio/legacy-1.mp3",
+                    }
+                ],
+                ensure_ascii=False,
+            ),
+            "legacy-shep",
+        ),
+    )
+    loaded_legacy = recipe_repository.get_by_id("legacy-shep")
+    assert loaded_legacy is not None
+    assert loaded_legacy.steps[0].is_inferred is False
+    assert loaded_legacy.steps[0].has_estimated_params is False
+
+    job = job_repository.create("https://www.youtube.com/watch?v=M_GNznvIN1E")
+
+    async def fake_generate_content(**kwargs):
+        model = kwargs["model"]
+        if "tts" in model:
+            return _make_tts_response()
+        contents = kwargs["contents"]
+        if isinstance(contents, str) and contents.startswith("Audit this extracted recipe"):
+            return SimpleNamespace(
+                text=json.dumps(
+                    {
+                        "title_en": "Shepherd's Pie",
+                        "base_servings": 4,
+                        "cooking_method": "simmering and baking",
+                        "ingredients": [
+                            {
+                                "name_en": "Potatoes",
+                                "quantity": 800.0,
+                                "unit": "g",
+                                "category": "produce",
+                                "is_estimated": True,
+                            }
+                        ],
+                        "steps": [
+                            {
+                                "step_number": 99,
+                                "stage_label_en": "Boil Potatoes",
+                                "instruction_en": "Peel, chop, and boil potatoes in salted water for 15 minutes until tender.",
+                                "timestamp_seconds": 45,
+                                "is_inferred": True,
+                                "has_estimated_params": True,
+                            },
+                            {
+                                "step_number": 100,
+                                "stage_label_en": "Mash and Bake",
+                                "instruction_en": "Mash the boiled potatoes, top the meat, and bake at 180°C for 25 minutes.",
+                                "timestamp_seconds": 120,
+                                "is_inferred": False,
+                                "has_estimated_params": True,
+                            },
+                        ],
+                    }
+                )
+            )
+        if isinstance(contents, str):
+            return SimpleNamespace(
+                text=json.dumps(
+                    {
+                        "title_si": "ෂෙපර්ඩ්ස් පයි",
+                        "summary_si": "රසවත් අල මිශ්‍ර මස් බේක් එකකි.",
+                        "ingredients_spoken_script_si": "අල ග්‍රෑම් අටසියයක් දළ වශයෙන් ගන්න.",
+                        "ingredients": [
+                            {
+                                "id": "ing-1",
+                                "name_si": "අල",
+                                "original_name_en": "Potatoes",
+                                "quantity": 800.0,
+                                "unit": "g",
+                                "display_quantity_si": "ග්‍රෑම් 800",
+                                "category": "produce",
+                                "is_estimated": True,
+                                "substitution_note_si": None,
+                            }
+                        ],
+                        "steps": [
+                            {
+                                "step_number": 1,
+                                "stage_label_si": "අල තැම්බීම",
+                                "written_si": "අල සුද්ද කර කපා ලුණු වතුරේ විනාඩි පහළොවක් පමණ තම්බාගන්න.",
+                                "spoken_script_si": "මුලින්ම අල ටික සුද්ද කරලා කපලා දළ වශයෙන් විනාඩි පහළොවක් තම්බගන්න.",
+                                "written_en": "Peel, chop, and boil potatoes for ~15 minutes.",
+                                "timestamp_seconds": 0,
+                                "is_inferred": False,
+                                "has_estimated_params": False,
+                            },
+                            {
+                                "step_number": 2,
+                                "stage_label_si": "පොඩි කර බේක් කිරීම",
+                                "written_si": "තම්බාගත් අල පොඩි කර මස් මත අතුරා සෙල්සියස් 180°C උෂ්ණත්වයේ විනාඩි 25ක් බේක් කරගන්න.",
+                                "spoken_script_si": "තම්බගත්තු අල ටික පොඩි කරලා දළ වශයෙන් සෙල්සියස් එකසිය අසූවේ විනාඩි විසිපහක් බේක් කරගන්න.",
+                                "written_en": "Mash boiled potatoes over meat and bake at ~180°C for ~25 min.",
+                                "timestamp_seconds": 120,
+                                "is_inferred": False,
+                                "has_estimated_params": True,
+                            },
+                        ],
+                    },
+                    ensure_ascii=False,
+                )
+            )
+        return SimpleNamespace(
+            text=json.dumps(
+                {
+                    "title_en": "Shepherd's Pie",
+                    "base_servings": 4,
+                    "cooking_method": "baking",
+                    "ingredients": [
+                        {
+                            "name_en": "Potatoes",
+                            "quantity": 800.0,
+                            "unit": "g",
+                            "category": "produce",
+                            "is_estimated": True,
+                        }
+                    ],
+                    "steps": [
+                        {
+                            "step_number": 1,
+                            "stage_label_en": "Mash and Bake",
+                            "instruction_en": "Mash the boiled potatoes and bake at 180°C for 25 minutes.",
+                            "timestamp_seconds": 120,
+                            "is_inferred": False,
+                            "has_estimated_params": True,
+                        }
+                    ],
+                }
+            )
+        )
+
+    client = _MockGenAIClient(fake_generate_content)
+    storage = StorageService(settings)
+    speech = SpeechService(settings, storage, genai_client=client)
+    pipeline = RecipePipeline(
+        settings=settings,
+        job_repository=job_repository,
+        recipe_repository=recipe_repository,
+        speech_service=speech,
+        genai_client=client,
+    )
+    recipe_id = await pipeline.process_job(job.id, job.youtube_url)
+    assert recipe_id is not None
+
+    saved = recipe_repository.get_by_id(recipe_id)
+    assert saved is not None
+    assert len(saved.steps) == 2
+    assert saved.steps[0].step_number == 1
+    assert saved.steps[0].timestamp_seconds == 0
+    assert saved.steps[0].is_inferred is True
+    assert saved.steps[0].has_estimated_params is True
+    assert saved.steps[1].step_number == 2
+    assert saved.steps[1].timestamp_seconds == 120
+    assert saved.steps[1].is_inferred is False
+    assert saved.steps[1].has_estimated_params is True

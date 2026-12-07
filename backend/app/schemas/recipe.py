@@ -68,6 +68,8 @@ class LocalizedStep(BaseModel):
     audio_url: str
     stage_label_si: str | None = None
     written_en: str | None = None
+    is_inferred: bool = False
+    has_estimated_params: bool = False
 
 
 class RecipeResponse(BaseModel):

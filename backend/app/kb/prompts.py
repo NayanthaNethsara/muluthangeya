@@ -32,7 +32,21 @@ def build_extraction_prompt(homeowner_note: str | None = None) -> str:
         "5) steps: consolidate into 5 to 8 practical, fluff-free kitchen steps (combine tiny micro-actions into logical cooking stages without dropping key prep, baking/foil, water-reserve, or resting steps) "
         "with {step_number (1-based), stage_label_en (2 to 4 word stage title like 'Boil Pasta' or 'Infuse Garlic Oil'), "
         "instruction_en (accurate action preserving oven/pan heat level, cooking duration, thermometer + visual doneness cues), "
-        "timestamp_seconds (integer seconds where that physical cooking stage starts in the video—never point to intro chatter or banter)}."
+        "timestamp_seconds (integer seconds where that physical cooking stage starts in the video—never point to intro chatter or banter), "
+        "is_inferred (false for steps directly shown or stated in the video), "
+        "has_estimated_params (true whenever a cooking temperature, oven setting, or duration in instruction_en is a standard culinary estimate because the video did not explicitly state it aloud or on screen)}."
+    )
+
+
+def build_prerequisite_audit_prompt(extracted_json: str) -> str:
+    return (
+        "Audit this extracted recipe JSON chronologically for skipped prerequisite preparation steps or unstated cooking parameters.\n\n"
+        f"Extracted recipe JSON:\n{extracted_json}\n\n"
+        "Rules:\n"
+        "1) Missing prerequisite prep: Check every step in order for ingredients or states used as already prepared (for example: boiled/mashed potatoes, cooked pasta/rice, preheated oven, soaked chickpeas/lentils, melted butter, browned meat, thawed frozen items) where NO earlier step prepared them. "
+        "When a prerequisite is missing, insert a concise prep step right before the step that needs it (or as step 1 for long prep such as peeling/boiling potatoes or preheating an oven), set is_inferred=true, set timestamp_seconds=0, and set has_estimated_params=true whenever timing or temperature is an estimate.\n"
+        "2) Inferred temperatures or durations: For every existing step shown in the video (keep is_inferred=false and keep its exact timestamp_seconds), if the step includes a specific oven temperature or cooking duration that appears to be a standard culinary fill-in not explicitly stated in the video, ensure has_estimated_params=true.\n"
+        "3) Strict fidelity: NEVER invent new ingredients beyond what is already in ingredients, NEVER duplicate a prep step that already exists, and NEVER change timestamps of existing video steps (is_inferred=false). Renumber step_number cleanly as 1..N. If no prerequisite prep is missing, return the steps unchanged."
     )
 
 
@@ -55,6 +69,7 @@ def build_localization_prompt(
         "- Map unfamiliar Western or Middle Eastern ingredients and spices to natural Sri Lankan names from ingredient_substitutions (e.g., use 'සූදුරු' / 'සූදුරු ඇට' for cumin, 'කොත්තමල්ලි කුඩු' for coriander, 'ටහිනි හෝ තල පේස්ට්' for tahini) and include a short Sinhala substitution_note_si when a local substitute, salt-reduction tip (when swapping regular salted butter for unsalted butter or table salt for kosher salt), or preparation note helps.\n"
         "- Whenever an instruction mentions a meat thermometer temperature (e.g., roast chicken 74°C), also include a clear no-thermometer home kitchen check in written_si and spoken_script_si (such as piercing the thickest thigh joint to check that juices run clear with zero pinkness).\n"
         "- Preserve is_estimated=true whenever quantities were visually estimated.\n"
+        "- Preserve is_inferred and has_estimated_params accurately on every step. Whenever a step has has_estimated_params=true (such as an estimated oven temperature or timing), naturally note 'දළ වශයෙන්' in spoken_script_si and keep it accurate in written_si.\n"
         "- Assign each ingredient a stable short slug id (e.g. 'ing-1', 'ing-2').\n"
         "- display_quantity_si MUST be short and scannable with Arabic digits + Sinhala unit (e.g., 'ග්‍රෑම් 250', 'මිලි ලීටර් 120', 'මේස හැඳි 2', 'රස අනුව', 'ස්වල්පයක්'). Never spell out large numbers in display_quantity_si and never write 'පින්ච්' (use 'ඇඟිලි තුඩක පමණ' or 'ස්වල්පයක්').\n"
         "- Write title_si as a natural Sinhala dish name (e.g., 'සුදුළූණු සහ ඔලිව් තෙල් පැස්ටා' rather than awkward word-for-word transliteration).\n"
@@ -160,6 +175,8 @@ def build_recipe_modification_prompt(
                 "spoken_script_si": step.get("spoken_script_si"),
                 "written_en": step.get("written_en"),
                 "timestamp_seconds": step.get("timestamp_seconds"),
+                "is_inferred": bool(step.get("is_inferred", False)),
+                "has_estimated_params": bool(step.get("has_estimated_params", False)),
             }
             for step in active_recipe.get("steps", [])
         ],
@@ -177,8 +194,8 @@ def build_recipe_modification_prompt(
         f"Current active recipe & culinary rules:\n{context_json}\n\n"
         "Strict rules:\n"
         "- Change ONLY the ingredients, steps, or homeowner_note affected by the requested modification.\n"
-        "- Keep every unaffected step's stage_label_si, written_si, spoken_script_si, written_en, and timestamp_seconds IDENTICAL character-for-character so existing audio does not need to be regenerated.\n"
-        "- Preserve every step_number and timestamp_seconds.\n"
+        "- Keep every unaffected step's stage_label_si, written_si, spoken_script_si, written_en, timestamp_seconds, is_inferred, and has_estimated_params IDENTICAL character-for-character so existing audio does not need to be regenerated.\n"
+        "- Preserve every step_number, timestamp_seconds, is_inferred, and has_estimated_params unless a step is specifically edited.\n"
         "- Use Sri Lankan spice and ingredient names from culinary_rules (e.g., 'සූදුරු' for cumin).\n"
         "- In spoken_script_si and ingredients_spoken_script_si, use pure spoken Sinhala script only (ZERO English/Latin letters, ZERO Arabic digits, ZERO foreign-script characters from Hebrew, Hindi/Devanagari, Bengali, Arabic, Tamil, or Cyrillic, ZERO parentheses or slashes).\n"
         "- Keep display_quantity_si short and numeric (e.g., 'ග්‍රෑම් 250', 'මිලි ලීටර් 120', 'ස්වල්පයක්').\n"

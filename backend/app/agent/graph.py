@@ -94,6 +94,8 @@ class ModifiedStepPayload(BaseModel):
     spoken_script_si: str
     written_en: str = ""
     timestamp_seconds: int
+    is_inferred: bool | None = None
+    has_estimated_params: bool | None = None
 
 
 class ModifiedRecipePayload(BaseModel):
@@ -399,6 +401,16 @@ def build_chef_graph(
                 ),
                 timestamp_seconds=max(0, step.timestamp_seconds),
                 audio_url=new_step_audio_urls[idx],
+                is_inferred=(
+                    bool(step.is_inferred)
+                    if step.is_inferred is not None
+                    else bool((prev_steps_by_num.get(step.step_number) or {}).get("is_inferred", False))
+                ),
+                has_estimated_params=(
+                    bool(step.has_estimated_params)
+                    if step.has_estimated_params is not None
+                    else bool((prev_steps_by_num.get(step.step_number) or {}).get("has_estimated_params", False))
+                ),
             )
             for idx, step in enumerate(ordered_steps)
         ]

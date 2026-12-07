@@ -13,6 +13,7 @@ from app.core.config import Settings, create_genai_client
 from app.kb import (
     build_extraction_prompt,
     build_localization_prompt,
+    build_prerequisite_audit_prompt,
     build_sinhala_repair_prompt,
     load_culinary_rules,
 )
@@ -48,6 +49,8 @@ class ExtractedStep(BaseModel):
     stage_label_en: str = ""
     instruction_en: str
     timestamp_seconds: int
+    is_inferred: bool = False
+    has_estimated_params: bool = False
 
 
 class ExtractedRecipe(BaseModel):
@@ -65,6 +68,8 @@ class LocalizedStepPayload(BaseModel):
     spoken_script_si: str
     written_en: str = ""
     timestamp_seconds: int
+    is_inferred: bool = False
+    has_estimated_params: bool = False
 
 
 class LocalizedRecipePayload(BaseModel):
@@ -221,6 +226,43 @@ class RecipePipeline:
         response = await call_with_retry(_invoke_extract)
         return ExtractedRecipe.model_validate_json(response.text)
 
+    async def audit_extracted_prerequisites(
+        self,
+        extracted: ExtractedRecipe,
+    ) -> ExtractedRecipe:
+        if not extracted.steps:
+            return extracted
+
+        active_client = self._get_client()
+        prompt = build_prerequisite_audit_prompt(extracted.model_dump_json())
+
+        async def _invoke_audit():
+            return await active_client.aio.models.generate_content(
+                model=self._settings.gemini_text_model,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=ExtractedRecipe,
+                    temperature=0.1,
+                ),
+            )
+
+        response = await call_with_retry(_invoke_audit)
+        audited = ExtractedRecipe.model_validate_json(response.text)
+        if not audited.steps:
+            return extracted
+
+        normalized_steps = [
+            step.model_copy(
+                update={
+                    "step_number": index,
+                    "timestamp_seconds": 0 if step.is_inferred else max(0, step.timestamp_seconds),
+                }
+            )
+            for index, step in enumerate(audited.steps, start=1)
+        ]
+        return audited.model_copy(update={"steps": normalized_steps})
+
     async def localize_recipe_to_sinhala(
         self,
         extracted: ExtractedRecipe,
@@ -290,6 +332,7 @@ class RecipePipeline:
                 self.extract_recipe_from_video(youtube_url, homeowner_note=cleaned_note),
                 channel_name_task,
             )
+            extracted = await self.audit_extracted_prerequisites(extracted)
 
             self._job_repository.update_status(job_id, JobStatus.LOCALIZING_RECIPE)
             culinary_rules = load_culinary_rules()
@@ -304,7 +347,7 @@ class RecipePipeline:
 
             ordered_steps = sorted(localized.steps, key=lambda step: step.step_number)
             extracted_by_step = {
-                step.step_number: step.instruction_en for step in extracted.steps
+                step.step_number: step for step in extracted.steps
             }
             clips = [
                 (
@@ -348,11 +391,38 @@ class RecipePipeline:
                         spoken_script_si=step.spoken_script_si,
                         written_en=(
                             step.written_en.strip()
-                            or extracted_by_step.get(step.step_number)
-                            or None
+                            or (
+                                extracted_by_step[step.step_number].instruction_en
+                                if step.step_number in extracted_by_step
+                                else None
+                            )
                         ),
-                        timestamp_seconds=max(0, step.timestamp_seconds),
+                        timestamp_seconds=(
+                            0
+                            if (
+                                step.is_inferred
+                                or (
+                                    step.step_number in extracted_by_step
+                                    and extracted_by_step[step.step_number].is_inferred
+                                )
+                            )
+                            else max(0, step.timestamp_seconds)
+                        ),
                         audio_url=step_audio_urls[index],
+                        is_inferred=(
+                            step.is_inferred
+                            or (
+                                step.step_number in extracted_by_step
+                                and extracted_by_step[step.step_number].is_inferred
+                            )
+                        ),
+                        has_estimated_params=(
+                            step.has_estimated_params
+                            or (
+                                step.step_number in extracted_by_step
+                                and extracted_by_step[step.step_number].has_estimated_params
+                            )
+                        ),
                     )
                     for index, step in enumerate(ordered_steps)
                 ],

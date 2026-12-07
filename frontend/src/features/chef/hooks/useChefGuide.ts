@@ -16,6 +16,9 @@ function readSessionHomeownerNote(recipeId: string): string | null {
   }
 }
 
+export type ChefViewMode = "guided" | "overview";
+export type CookStage = "prep" | number | "done";
+
 export function useChefGuide(recipeId: string, shareToken: string) {
   const [recipe, setRecipe] = useState<RecipeResponse | null>(null);
   const [channelName, setChannelName] = useState<string>("YouTube Channel");
@@ -30,7 +33,16 @@ export function useChefGuide(recipeId: string, shareToken: string) {
   const [isModified, setIsModified] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
 
-  const [selectedTrack, setSelectedTrack] = useState<"ingredients" | number>(1);
+  const [viewMode, setViewMode] = useState<ChefViewMode>("guided");
+  const [cookStage, setCookStage] = useState<CookStage>("prep");
+  const [checkedIngredientIds, setCheckedIngredientIds] = useState<string[]>(
+    []
+  );
+  const [isVideoExpanded, setIsVideoExpanded] = useState(false);
+
+  const [selectedTrack, setSelectedTrack] = useState<"ingredients" | number>(
+    "ingredients"
+  );
   const [playTrigger, setPlayTrigger] = useState(0);
   const [isMainPlaying, setIsMainPlaying] = useState(false);
   const [activePlayerId, setActivePlayerId] = useState<string | null>(null);
@@ -39,7 +51,7 @@ export function useChefGuide(recipeId: string, shareToken: string) {
   const [videoPlayTrigger, setVideoPlayTrigger] = useState(0);
 
   const [largeSinhalaText, setLargeSinhalaText] = useState(false);
-  const [showEnglishRef, setShowEnglishRef] = useState(false);
+  const [showEnglishRef, setShowEnglishRef] = useState(true);
   const [isAiChatOpen, setIsAiChatOpen] = useState(false);
 
   const hasShareToken = shareToken.trim().length > 0;
@@ -76,7 +88,9 @@ export function useChefGuide(recipeId: string, shareToken: string) {
         setHomeownerNote(
           loaded.homeowner_note ?? readSessionHomeownerNote(recipeId)
         );
-        setSelectedTrack(sortedSteps[0]?.step_number ?? "ingredients");
+        setCookStage("prep");
+        setSelectedTrack("ingredients");
+        setIsVideoExpanded(false);
 
         if (loaded.channel_name) {
           setChannelName(loaded.channel_name);
@@ -240,18 +254,124 @@ export function useChefGuide(recipeId: string, shareToken: string) {
     }
   }, [isResetting, recipe, shareToken]);
 
-  const handleSeekVideoOnly = useCallback((timestampSeconds: number) => {
-    setVideoStartSeconds(timestampSeconds);
-    setVideoPlayTrigger((value) => value + 1);
+  const toggleIngredientChecked = useCallback((ingredientId: string) => {
+    setCheckedIngredientIds((prev) =>
+      prev.includes(ingredientId)
+        ? prev.filter((item) => item !== ingredientId)
+        : [...prev, ingredientId]
+    );
   }, []);
 
-  const handleStepSeekVideo = useCallback(
+  const handleGoToPrep = useCallback(() => {
+    setViewMode("guided");
+    setCookStage("prep");
+    setSelectedTrack("ingredients");
+    setIsVideoExpanded(false);
+    setActivePlayerId("pause-request");
+  }, []);
+
+  const handleGoToStepIndex = useCallback(
+    (stepIndex: number) => {
+      if (displayedSteps.length === 0) {
+        setCookStage("done");
+        setIsVideoExpanded(false);
+        setActivePlayerId("pause-request");
+        return;
+      }
+      const clampedIndex = Math.max(
+        0,
+        Math.min(displayedSteps.length - 1, stepIndex)
+      );
+      const targetStep = displayedSteps[clampedIndex];
+      setViewMode("guided");
+      setCookStage(clampedIndex);
+      setSelectedTrack(targetStep.step_number);
+      setIsVideoExpanded(false);
+      setActivePlayerId("pause-request");
+    },
+    [displayedSteps]
+  );
+
+  const handleStartCooking = useCallback(() => {
+    handleGoToStepIndex(0);
+  }, [handleGoToStepIndex]);
+
+  const handleNextStage = useCallback(() => {
+    if (cookStage === "prep") {
+      handleGoToStepIndex(0);
+      return;
+    }
+    if (typeof cookStage === "number") {
+      if (cookStage < displayedSteps.length - 1) {
+        handleGoToStepIndex(cookStage + 1);
+      } else {
+        setCookStage("done");
+        setIsVideoExpanded(false);
+        setActivePlayerId("pause-request");
+      }
+    }
+  }, [cookStage, displayedSteps.length, handleGoToStepIndex]);
+
+  const handlePrevStage = useCallback(() => {
+    if (cookStage === "done") {
+      if (displayedSteps.length > 0) {
+        handleGoToStepIndex(displayedSteps.length - 1);
+      } else {
+        handleGoToPrep();
+      }
+      return;
+    }
+    if (typeof cookStage === "number") {
+      if (cookStage > 0) {
+        handleGoToStepIndex(cookStage - 1);
+      } else {
+        handleGoToPrep();
+      }
+    }
+  }, [cookStage, displayedSteps.length, handleGoToPrep, handleGoToStepIndex]);
+
+  const handleOpenStepVideo = useCallback(
     (stepNumber: number, timestampSeconds: number) => {
       setSelectedTrack(stepNumber);
-      setVideoStartSeconds(timestampSeconds);
+      setIsVideoExpanded(true);
+      setActivePlayerId("youtube-video");
+      setVideoStartSeconds(Math.max(0, timestampSeconds));
       setVideoPlayTrigger((value) => value + 1);
     },
     []
+  );
+
+  const handleCloseVideo = useCallback(() => {
+    setIsVideoExpanded(false);
+  }, []);
+
+  const handleSeekVideoOnly = useCallback(
+    (timestampSeconds: number) => {
+      const clampedSeconds = Math.max(0, timestampSeconds);
+      if (displayedSteps.length > 0) {
+        let matchedIdx = 0;
+        for (let idx = 0; idx < displayedSteps.length; idx += 1) {
+          const step = displayedSteps[idx];
+          if (!step.is_inferred && step.timestamp_seconds <= clampedSeconds) {
+            matchedIdx = idx;
+          }
+        }
+        setCookStage(matchedIdx);
+        setSelectedTrack(displayedSteps[matchedIdx].step_number);
+      }
+      setIsVideoExpanded(true);
+      setActivePlayerId("youtube-video");
+      setVideoStartSeconds(clampedSeconds);
+      setVideoPlayTrigger((value) => value + 1);
+    },
+    [displayedSteps]
+  );
+
+  const handleStepSeekVideo = useCallback(
+    (stepNumber: number, timestampSeconds: number) => {
+      handleOpenStepVideo(stepNumber, timestampSeconds);
+    },
+    [handleOpenStepVideo]
   );
 
   const handleVideoPlayStart = useCallback(() => {
@@ -263,19 +383,25 @@ export function useChefGuide(recipeId: string, shareToken: string) {
       if (isMainPlaying || displayedSteps.length === 0) {
         return;
       }
-      let matchedStepNumber = displayedSteps[0].step_number;
-      for (const step of displayedSteps) {
-        if (step.timestamp_seconds <= currentTimeSeconds) {
-          matchedStepNumber = step.step_number;
-        } else {
-          break;
+      let matchedIndex = -1;
+      for (let idx = 0; idx < displayedSteps.length; idx += 1) {
+        const step = displayedSteps[idx];
+        if (!step.is_inferred && step.timestamp_seconds <= currentTimeSeconds) {
+          matchedIndex = idx;
         }
       }
+      if (matchedIndex < 0) {
+        return;
+      }
+      const matchedStepNumber = displayedSteps[matchedIndex].step_number;
       setSelectedTrack((prev) =>
         prev === matchedStepNumber ? prev : matchedStepNumber
       );
+      if (viewMode === "guided" && typeof cookStage === "number") {
+        setCookStage((prev) => (prev === matchedIndex ? prev : matchedIndex));
+      }
     },
-    [displayedSteps, isMainPlaying]
+    [cookStage, displayedSteps, isMainPlaying, viewMode]
   );
 
   const handleSelectStep = useCallback((stepNumber: number) => {
@@ -311,22 +437,49 @@ export function useChefGuide(recipeId: string, shareToken: string) {
       )
     : -1;
 
-  const currentStepForAsk =
-    activeStepObj?.step_number ?? displayedSteps[0]?.step_number ?? 1;
+  const guidedStepObj =
+    typeof cookStage === "number"
+      ? displayedSteps[cookStage] ?? displayedSteps[0] ?? null
+      : null;
 
-  const activeAudioUrl = activeStepObj
-    ? activeStepObj.audio_url
-    : ingredientsAudioUrl;
+  const currentStepForAsk =
+    viewMode === "guided"
+      ? guidedStepObj?.step_number ?? 1
+      : activeStepObj?.step_number ?? displayedSteps[0]?.step_number ?? 1;
+
+  const activeAudioUrl =
+    viewMode === "guided"
+      ? typeof cookStage === "number"
+        ? guidedStepObj?.audio_url ?? ""
+        : ingredientsAudioUrl
+      : activeStepObj
+        ? activeStepObj.audio_url
+        : ingredientsAudioUrl;
 
   const activeAudioTitle = "සිංහල හඬ · Listen";
 
-  const activeAudioSubtitle = activeStepObj
-    ? `Step ${activeStepIndex + 1}/${displayedSteps.length}${
-        activeStepObj.stage_label_si ? ` · ${activeStepObj.stage_label_si}` : ""
-      }`
-    : `අමුද්‍රව්‍ය · Ingredients (${displayedIngredients.length})`;
+  const activeAudioSubtitle =
+    viewMode === "guided"
+      ? typeof cookStage === "number" && guidedStepObj
+        ? `පියවර ${cookStage + 1}/${displayedSteps.length}${
+            guidedStepObj.stage_label_si
+              ? ` · ${guidedStepObj.stage_label_si}`
+              : ""
+          }`
+        : `අමුද්‍රව්‍ය · Ingredients (${displayedIngredients.length})`
+      : activeStepObj
+        ? `Step ${activeStepIndex + 1}/${displayedSteps.length}${
+            activeStepObj.stage_label_si
+              ? ` · ${activeStepObj.stage_label_si}`
+              : ""
+          }`
+        : `අමුද්‍රව්‍ය · Ingredients (${displayedIngredients.length})`;
 
   const handlePrevTrack = useCallback(() => {
+    if (viewMode === "guided") {
+      handlePrevStage();
+      return;
+    }
     if (activeStepObj) {
       if (activeStepIndex <= 0) {
         handlePlayTrack("ingredients");
@@ -334,9 +487,20 @@ export function useChefGuide(recipeId: string, shareToken: string) {
         handlePlayTrack(displayedSteps[activeStepIndex - 1].step_number);
       }
     }
-  }, [activeStepIndex, activeStepObj, displayedSteps, handlePlayTrack]);
+  }, [
+    activeStepIndex,
+    activeStepObj,
+    displayedSteps,
+    handlePlayTrack,
+    handlePrevStage,
+    viewMode,
+  ]);
 
   const handleNextTrack = useCallback(() => {
+    if (viewMode === "guided") {
+      handleNextStage();
+      return;
+    }
     if (selectedTrack === "ingredients" && displayedSteps.length > 0) {
       handlePlayTrack(displayedSteps[0].step_number);
       return;
@@ -344,15 +508,34 @@ export function useChefGuide(recipeId: string, shareToken: string) {
     if (activeStepIndex >= 0 && activeStepIndex < displayedSteps.length - 1) {
       handlePlayTrack(displayedSteps[activeStepIndex + 1].step_number);
     }
-  }, [activeStepIndex, displayedSteps, handlePlayTrack, selectedTrack]);
+  }, [
+    activeStepIndex,
+    displayedSteps,
+    handleNextStage,
+    handlePlayTrack,
+    selectedTrack,
+    viewMode,
+  ]);
 
   const handleRestartAudio = useCallback(() => {
+    if (viewMode === "guided") {
+      const trackToPlay =
+        typeof cookStage === "number" && guidedStepObj
+          ? guidedStepObj.step_number
+          : "ingredients";
+      setSelectedTrack(trackToPlay);
+      setPlayTrigger((value) => value + 1);
+      return;
+    }
     const firstTrack = displayedSteps[0]?.step_number ?? "ingredients";
     setSelectedTrack(firstTrack);
     setPlayTrigger((value) => value + 1);
-  }, [displayedSteps]);
+  }, [cookStage, displayedSteps, guidedStepObj, viewMode]);
 
   const handleTrackEnded = useCallback(() => {
+    if (viewMode === "guided") {
+      return;
+    }
     if (selectedTrack === "ingredients" && displayedSteps.length > 0) {
       handlePlayTrack(displayedSteps[0].step_number);
       return;
@@ -360,12 +543,17 @@ export function useChefGuide(recipeId: string, shareToken: string) {
     if (activeStepIndex >= 0 && activeStepIndex < displayedSteps.length - 1) {
       handlePlayTrack(displayedSteps[activeStepIndex + 1].step_number);
     }
-  }, [activeStepIndex, displayedSteps, handlePlayTrack, selectedTrack]);
+  }, [activeStepIndex, displayedSteps, handlePlayTrack, selectedTrack, viewMode]);
 
-  const hasPrevTrack = selectedTrack !== "ingredients";
+  const hasPrevTrack =
+    viewMode === "guided"
+      ? cookStage !== "prep"
+      : selectedTrack !== "ingredients";
   const hasNextTrack =
-    (selectedTrack === "ingredients" && displayedSteps.length > 0) ||
-    (activeStepIndex >= 0 && activeStepIndex < displayedSteps.length - 1);
+    viewMode === "guided"
+      ? cookStage !== "done"
+      : (selectedTrack === "ingredients" && displayedSteps.length > 0) ||
+        (activeStepIndex >= 0 && activeStepIndex < displayedSteps.length - 1);
 
   return {
     recipe,
@@ -377,6 +565,10 @@ export function useChefGuide(recipeId: string, shareToken: string) {
     appliedChanges,
     isModified,
     isResetting,
+    viewMode,
+    cookStage,
+    checkedIngredientIds,
+    isVideoExpanded,
     selectedTrack,
     playTrigger,
     isMainPlaying,
@@ -391,16 +583,26 @@ export function useChefGuide(recipeId: string, shareToken: string) {
       ? errorMessage
       : "මෙම වට්ටෝරු සබැඳිය අවලංගුයි හෝ ආරක්ෂක කේතය නොමැත. නිවැරදි සබැඳිය නැවත ලබාගන්න.",
     activeStepObj,
+    guidedStepObj,
     currentStepForAsk,
     activeAudioUrl,
     activeAudioTitle,
     activeAudioSubtitle,
     hasPrevTrack,
     hasNextTrack,
+    setViewMode,
     setIsMainPlaying,
     setLargeSinhalaText,
     setShowEnglishRef,
     setIsAiChatOpen,
+    toggleIngredientChecked,
+    handleGoToPrep,
+    handleGoToStepIndex,
+    handleStartCooking,
+    handleNextStage,
+    handlePrevStage,
+    handleOpenStepVideo,
+    handleCloseVideo,
     handleActivatePlayer,
     handleScaleServings,
     handleUpdateRecipe,

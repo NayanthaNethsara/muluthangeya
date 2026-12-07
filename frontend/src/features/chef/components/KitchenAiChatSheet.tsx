@@ -15,6 +15,7 @@ interface KitchenAiChatSheetProps {
   activePlayerId: string | null;
   activeChangeCount: number;
   isResetting: boolean;
+  hideFloatingTrigger?: boolean;
   onOpenChange: (open: boolean) => void;
   onActivatePlayer: (playerId: string) => void;
   onSeekVideo: (timestampSeconds: number) => void;
@@ -26,6 +27,7 @@ export function KitchenAiChatSheet({
   activePlayerId,
   activeChangeCount,
   isResetting,
+  hideFloatingTrigger = false,
   onOpenChange,
   onActivatePlayer,
   onSeekVideo,
@@ -85,7 +87,7 @@ export function KitchenAiChatSheet({
 
   return (
     <>
-      {!isOpen && (
+      {!isOpen && !hideFloatingTrigger && (
         <div className="fixed right-4 bottom-5 z-40 sm:right-6 sm:bottom-6">
           <button
             type="button"
